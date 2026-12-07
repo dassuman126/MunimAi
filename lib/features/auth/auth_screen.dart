@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../providers/auth_provider.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -140,15 +141,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          gradient: AppColors.aiGradient,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: const Icon(Icons.auto_awesome, color: Colors.white, size: 26),
-                      ),
+                      const MunimLogo(size: 48),
                       const SizedBox(width: 12),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

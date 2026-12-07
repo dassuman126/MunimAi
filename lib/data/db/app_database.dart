@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../../core/utils/formatters.dart';
+import '../../domain/models/advanced_models.dart';
 import '../../domain/models/finance_models.dart';
 
 class AppDatabase {
@@ -15,11 +16,66 @@ class AppDatabase {
     final path = p.join(dbPath, 'munim_ai.db');
     _db = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
     return _db!;
+  }
+
+  Future<void> _createV3Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS merchant_category_rules (
+        merchant_key TEXT PRIMARY KEY,
+        category_id TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS wealth_items (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        invested_amount REAL NOT NULL,
+        current_value REAL NOT NULL,
+        annual_rate REAL NOT NULL DEFAULT 0,
+        start_date INTEGER NOT NULL,
+        maturity_date INTEGER
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS debt_items (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        balance REAL NOT NULL,
+        apr_percent REAL NOT NULL,
+        min_monthly_payment REAL NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS pro_invoices (
+        id TEXT PRIMARY KEY,
+        invoice_number TEXT NOT NULL,
+        client_name TEXT NOT NULL,
+        client_phone TEXT NOT NULL DEFAULT '',
+        subtotal REAL NOT NULL,
+        gst_percent REAL NOT NULL DEFAULT 18,
+        tds_percent REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'unpaid',
+        due_date INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS asset_items (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        purchase_cost REAL NOT NULL,
+        depreciation_rate REAL NOT NULL,
+        purchase_date INTEGER NOT NULL
+      )
+    ''');
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -41,6 +97,24 @@ class AppDatabase {
           is_read INTEGER NOT NULL DEFAULT 0
         )
       ''');
+    }
+    if (oldVersion < 3) {
+      await db.execute(
+        'ALTER TABLE transactions ADD COLUMN is_transfer INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute(
+        'ALTER TABLE transactions ADD COLUMN transfer_account_id TEXT',
+      );
+      await db.execute(
+        'ALTER TABLE transactions ADD COLUMN is_business INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute(
+        "ALTER TABLE transactions ADD COLUMN tax_tag TEXT NOT NULL DEFAULT ''",
+      );
+      await db.execute(
+        "ALTER TABLE transactions ADD COLUMN ledger_scope TEXT NOT NULL DEFAULT 'personal'",
+      );
+      await _createV3Tables(db);
     }
   }
 
@@ -82,7 +156,12 @@ class AppDatabase {
         payment_mode TEXT NOT NULL,
         recurring_interval TEXT NOT NULL DEFAULT 'none',
         receipt_path TEXT,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        is_transfer INTEGER NOT NULL DEFAULT 0,
+        transfer_account_id TEXT,
+        is_business INTEGER NOT NULL DEFAULT 0,
+        tax_tag TEXT NOT NULL DEFAULT '',
+        ledger_scope TEXT NOT NULL DEFAULT 'personal'
       )
     ''');
 
@@ -154,6 +233,7 @@ class AppDatabase {
       )
     ''');
 
+    await _createV3Tables(db);
     await _seedDefaults(db);
   }
 
@@ -648,11 +728,104 @@ class AppDatabase {
     await db.update('local_notifications', {'is_read': 1});
   }
 
-  /// Export full local database as JSON (for user-controlled Google Drive / local backup)
+  // Learned merchant -> category rules
+  Future<Map<String, String>> getLearnedCategoryRules() async {
+    final db = await database;
+    final rows = await db.query('merchant_category_rules');
+    return {
+      for (final r in rows)
+        (r['merchant_key'] as String): (r['category_id'] as String),
+    };
+  }
+
+  Future<void> saveLearnedCategoryRule(String merchant, String categoryId) async {
+    final key = merchant.trim().toLowerCase();
+    if (key.length < 2) return;
+    final db = await database;
+    await db.insert(
+      'merchant_category_rules',
+      {
+        'merchant_key': key,
+        'category_id': categoryId,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // Wealth items
+  Future<List<WealthItem>> getWealthItems() async {
+    final db = await database;
+    final rows = await db.query('wealth_items', orderBy: 'start_date DESC');
+    return rows.map(WealthItem.fromMap).toList();
+  }
+
+  Future<void> upsertWealthItem(WealthItem item) async {
+    final db = await database;
+    await db.insert('wealth_items', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> deleteWealthItem(String id) async {
+    final db = await database;
+    await db.delete('wealth_items', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // Debt items
+  Future<List<DebtItem>> getDebtItems() async {
+    final db = await database;
+    final rows = await db.query('debt_items', orderBy: 'apr_percent DESC');
+    return rows.map(DebtItem.fromMap).toList();
+  }
+
+  Future<void> upsertDebtItem(DebtItem item) async {
+    final db = await database;
+    await db.insert('debt_items', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> deleteDebtItem(String id) async {
+    final db = await database;
+    await db.delete('debt_items', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // Pro Invoices
+  Future<List<InvoiceItem>> getInvoices() async {
+    final db = await database;
+    final rows = await db.query('pro_invoices', orderBy: 'due_date ASC');
+    return rows.map(InvoiceItem.fromMap).toList();
+  }
+
+  Future<void> upsertInvoice(InvoiceItem item) async {
+    final db = await database;
+    await db.insert('pro_invoices', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> deleteInvoice(String id) async {
+    final db = await database;
+    await db.delete('pro_invoices', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // Asset Register
+  Future<List<AssetItem>> getAssets() async {
+    final db = await database;
+    final rows = await db.query('asset_items', orderBy: 'purchase_date DESC');
+    return rows.map(AssetItem.fromMap).toList();
+  }
+
+  Future<void> upsertAsset(AssetItem item) async {
+    final db = await database;
+    await db.insert('asset_items', item.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> deleteAsset(String id) async {
+    final db = await database;
+    await db.delete('asset_items', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Export full local database as JSON (for user-controlled encrypted backup)
   Future<Map<String, dynamic>> exportBackupPayload() async {
     final db = await database;
     return {
-      'schema_version': 2,
+      'schema_version': 3,
       'exported_at': DateTime.now().toIso8601String(),
       'accounts': await db.query('accounts'),
       'categories': await db.query('categories'),
@@ -661,10 +834,15 @@ class AppDatabase {
       'goals': await db.query('goals'),
       'recurring_rules': await db.query('recurring_rules'),
       'ai_memory': await db.query('ai_memory'),
+      'merchant_category_rules': await db.query('merchant_category_rules'),
+      'wealth_items': await db.query('wealth_items'),
+      'debt_items': await db.query('debt_items'),
+      'pro_invoices': await db.query('pro_invoices'),
+      'asset_items': await db.query('asset_items'),
     };
   }
 
-  /// Restore local database from backup JSON payload
+  /// Restore local database from decrypted backup JSON payload
   Future<int> restoreBackupPayload(Map<String, dynamic> payload) async {
     final db = await database;
     int restoredCount = 0;
@@ -692,6 +870,11 @@ class AppDatabase {
       await restoreTable('goals', 'goals');
       await restoreTable('recurring_rules', 'recurring_rules');
       await restoreTable('ai_memory', 'ai_memory');
+      await restoreTable('merchant_category_rules', 'merchant_category_rules');
+      await restoreTable('wealth_items', 'wealth_items');
+      await restoreTable('debt_items', 'debt_items');
+      await restoreTable('pro_invoices', 'pro_invoices');
+      await restoreTable('asset_items', 'asset_items');
     });
     return restoredCount;
   }

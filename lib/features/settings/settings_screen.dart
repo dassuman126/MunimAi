@@ -134,16 +134,176 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return false;
   }
 
+  void _showProUpgradeSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('Compare Plans & Upgrade',
+                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Free Plan (₹0): Offline ledger, Personal/Family/Business spaces, Budgets, Goals, Monthly Close & 10 free AI messages/day.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const Divider(height: 22),
+              const Text(
+                'MunimAI Pro (BYOK ₹0 w/ own key · Hosted ₹30/mo or ₹299/yr)',
+                style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary, fontSize: 15),
+              ),
+              const SizedBox(height: 8),
+              for (final p in const [
+                'Unlimited Voice AI (English, हिन्दी, বাংলা) & Accountant Chat',
+                '30-Day Cash Flow Forecast & Low-Balance Shortfall Alerts',
+                'Debt Payoff Planner (Avalanche vs Snowball savings simulator)',
+                'Wealth Portfolio Tracker (FD, RD, PPF, EPF, MF, Stocks + XIRR)',
+                'Tax Assistant & ITR Stage 1 (Import Form 16, AIS & Form 26AS)',
+                'Old vs New Regime Comparator (FY25 Sec 80C & FY26 Sec 123)',
+                'AIS Mismatch Flags, Suggested ITR Form & CA/Portal Tax Summary',
+                'PDF, Excel & CSV Bank Statement Import (12 Nationalized + Private Banks)',
+                'Camera Bill Scanner (ML Kit OCR) & Play-Protect-safe Batch SMS Paste',
+                'Family & Multi-Space Ledger + Automated Goal Planner',
+                'AES-256-GCM + PBKDF2 Encrypted Google Drive & Local Backups',
+              ])
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.check_circle, size: 16, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(p, style: const TextStyle(fontSize: 12.5))),
+                    ],
+                  ),
+                ),
+              const Divider(height: 24),
+              const Text(
+                'MunimAI Pro Professional (₹149/mo) — Everything in Pro + Business',
+                style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.secondary, fontSize: 15),
+              ),
+              const SizedBox(height: 8),
+              for (final p in const [
+                'GST & TDS Invoicing, Payment Status (Paid/Unpaid/Overdue) & WhatsApp Reminders',
+                'TDS Tracker matched automatically with Form 26AS variance alerts',
+                'Advance Tax Estimates (Sec 208 Q1–Q4: Jun/Sep/Dec/Mar) & Push Reminders',
+                'One-Tap CA Year-End & ITR Audit Pack (Complete PDF Report)',
+                'Business vs Personal Tagging, Income/Expense Book & Profit & Loss',
+                'GST Threshold Alert (₹20L/₹40L) & GSTR-1 / GSTR-3B Net Return Summary',
+                'Presumptive Tax (Sec 44AD 6%/8% & Sec 44ADA 50%) vs Actual Books Comparison',
+                'Claimable Expense Flags & Missing-Receipt Audit Warnings',
+                'Asset Register with WDV Depreciation Schedule',
+                '30-Day Business Cash Flow Forecast with Pending Receivables',
+              ])
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.workspace_premium, size: 16, color: AppColors.secondary),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(p, style: const TextStyle(fontSize: 12.5))),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        await ref.read(settingsProvider.notifier).setTier(SubscriptionTier.proHosted);
+                        await ref.read(authProvider.notifier).syncPlanChange(SubscriptionTier.proHosted);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: const Text('Upgrade Pro ₹30/mo'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        await ref.read(settingsProvider.notifier).setTier(SubscriptionTier.proProfessional);
+                        await ref.read(authProvider.notifier).syncPlanChange(SubscriptionTier.proProfessional);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: const Text('Pro Business ₹149'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _promptBackupPassphrase({required bool isBackup}) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isBackup ? 'AES-256 Backup Passphrase' : 'Enter Backup Passphrase'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              isBackup
+                  ? 'Your ledger will be encrypted on-device with AES-256-GCM before leaving this phone.'
+                  : 'Enter the passphrase used when creating this encrypted backup.',
+              style: const TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Passphrase (min 4 chars)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continue')),
+        ],
+      ),
+    );
+    if (ok == true && ctrl.text.trim().length >= 4) {
+      return ctrl.text.trim();
+    }
+    return null;
+  }
+
   Future<void> _backupToGoogleDrive() async {
-    if (!await _ensureProOrPrompt('Google Drive Cloud Backup')) return;
+    if (!await _ensureProOrPrompt('AES-256 Encrypted Drive Backup')) return;
+    final pass = await _promptBackupPassphrase(isBackup: true);
+    if (pass == null) return;
     try {
-      final info = await GoogleDriveBackupService.instance.backupToGoogleDrive();
+      final info = await GoogleDriveBackupService.instance.backupToGoogleDrive(
+        passphrase: pass,
+      );
       await ref.read(authProvider.notifier).recordDriveBackupTime(info.modifiedTime);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Backed up to Google Drive (${(info.sizeBytes / 1024).toStringAsFixed(1)} KB)!',
+              'AES-256 encrypted backup uploaded to Google Drive (${(info.sizeBytes / 1024).toStringAsFixed(1)} KB)!',
             ),
           ),
         );
@@ -153,7 +313,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Google Drive backup unavailable without Google OAuth client ID ($e). Use Local JSON Backup below to save/share to Drive/Gmail.',
+              'Google Drive backup requires Google OAuth client ID ($e). Use Encrypted Local Backup below.',
             ),
           ),
         );
@@ -164,11 +324,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _restoreFromGoogleDrive() async {
     if (!await _ensureProOrPrompt('Google Drive Restore')) return;
     try {
-      final count = await GoogleDriveBackupService.instance.restoreFromGoogleDrive();
+      final count = await GoogleDriveBackupService.instance.restoreFromGoogleDrive(
+        promptPassphrase: () => _promptBackupPassphrase(isBackup: false),
+      );
       await ref.read(financeProvider.notifier).refresh();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Restored $count records from Google Drive!')),
+          SnackBar(content: Text('Decrypted & restored $count records from Google Drive!')),
         );
       }
     } catch (e) {
@@ -344,7 +506,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ? 'MunimAI Free (₹0)'
                           : settings.tier == SubscriptionTier.proByok
                               ? 'MunimAI Pro • BYO Key'
-                              : 'MunimAI Pro Hosted (₹30/mo)',
+                              : settings.tier == SubscriptionTier.proProfessional
+                                  ? 'MunimAI Pro Professional (₹149/mo)'
+                                  : 'MunimAI Pro Hosted (₹30/mo · ₹299/yr)',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 17,
@@ -357,8 +521,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 const SizedBox(height: 6),
                 Text(
                   settings.tier == SubscriptionTier.free
-                      ? '10 AI messages/day • Unlimited offline ledger, budgets, charts & CSV export.'
-                      : 'Unlimited AI chat, long-term goal memory, PDF reports & multi-provider models.',
+                      ? '${settings.freeDailyLimit} AI msgs/day • Unlimited offline ledger, budgets, charts & CSV export.'
+                      : 'Unlimited AI, AES-256 Drive backup, Forecast, Debt/Tax prep & PDF import.',
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),
                 const SizedBox(height: 12),
@@ -389,12 +553,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         await ref.read(authProvider.notifier).syncPlanChange(SubscriptionTier.proHosted);
                       },
                     ),
+                    ChoiceChip(
+                      label: const Text('Pro Professional ₹149'),
+                      selected: settings.tier == SubscriptionTier.proProfessional,
+                      onSelected: (_) async {
+                        await ref.read(settingsProvider.notifier).setTier(SubscriptionTier.proProfessional);
+                        await ref.read(authProvider.notifier).syncPlanChange(SubscriptionTier.proProfessional);
+                      },
+                    ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Included in Pro: Unlimited Voice/Chat AI · Forecast & Shortfall Alerts · Debt Avalanche/Snowball · Wealth XIRR · Form 16/AIS/26AS ITR Prep · PDF/Excel/CSV Bank Import · Family Ledger · Bill OCR & SMS Paste · AES-256 Drive Backup.\n'
+                  'Pro Professional adds: GST/TDS Invoices + WhatsApp Reminders · 26AS Match · Advance Tax Q1–Q4 · 44AD/44ADA P&L · Asset Depreciation · CA Year-End Pack.',
+                  style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.35),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white54),
+                  ),
+                  onPressed: _showProUpgradeSheet,
+                  icon: const Icon(Icons.list_alt_rounded, size: 17),
+                  label: const Text('See Full Pro & Professional Benefits'),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.explore_outlined, color: AppColors.primary),
+              title: const Text('Interactive App Tour'),
+              subtitle: const Text('Learn every feature: Spaces, Voice, Forecast, ITR & Pro Tools'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/tour'),
+            ),
+          ),
+          const SizedBox(height: 14),
 
           // AI Provider & Keys
           Text('AI Accountant Engine', style: Theme.of(context).textTheme.titleMedium),
@@ -528,6 +726,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const Divider(height: 1),
                 SwitchListTile(
+                  title: const Text('Cloud AI Summary Consent'),
+                  subtitle: const Text('Allow sending summarized totals off-device to Gemini / GPT / Claude / Hosted AI'),
+                  value: settings.aiCloudConsentGiven,
+                  onChanged: (v) =>
+                      ref.read(settingsProvider.notifier).setAiCloudConsent(v),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
                   title: const Text('Budget 80% / 100% Alerts'),
                   value: settings.budgetAlertsEnabled,
                   onChanged: (v) async {
@@ -574,24 +780,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.save_alt_outlined),
-                  title: const Text('Save / Share Local JSON Backup'),
-                  onTap: () => GoogleDriveBackupService.instance.exportLocalJsonBackup(),
+                  title: const Text('Save / Share AES-256 Encrypted Backup'),
+                  onTap: () async {
+                    final pass = await _promptBackupPassphrase(isBackup: true);
+                    if (pass == null) return;
+                    await GoogleDriveBackupService.instance.exportEncryptedBackup(
+                      passphrase: pass,
+                    );
+                  },
                 ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.restore_page_outlined),
-                  title: const Text('Restore from JSON Backup File'),
+                  title: const Text('Restore from Encrypted / JSON Backup File'),
                   onTap: () async {
-                    final count = await GoogleDriveBackupService.instance.importLocalJsonBackup();
-                    if (count != null) {
-                      await ref.read(financeProvider.notifier).refresh();
+                    try {
+                      final count = await GoogleDriveBackupService.instance.importBackupFile(
+                        promptPassphrase: () => _promptBackupPassphrase(isBackup: false),
+                      );
+                      if (count != null) {
+                        await ref.read(financeProvider.notifier).refresh();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Restored $count records from backup!')),
+                          );
+                        }
+                      }
+                    } catch (e) {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Restored $count records from JSON backup!')),
+                          SnackBar(content: Text('Restore failed: $e')),
                         );
                       }
                     }
                   },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.account_balance_outlined, color: AppColors.primary),
+                  title: const Text('Accountant Hub (Forecast, Bills & Reconcile)'),
+                  onTap: () => context.push('/accountant-hub'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.calculate_outlined, color: AppColors.secondary),
+                  title: const Text('Wealth, Debt Payoff, ITR & Pro Business'),
+                  onTap: () => context.push('/wealth-tax'),
                 ),
                 const Divider(height: 1),
                 ListTile(

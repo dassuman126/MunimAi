@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../core/utils/formatters.dart';
 import '../data/db/app_database.dart';
+import '../data/services/accountant_engine.dart';
 import '../data/services/notification_service.dart';
+import '../domain/models/advanced_models.dart';
 import '../domain/models/finance_models.dart';
 import 'settings_provider.dart';
 
@@ -20,44 +22,77 @@ class MonthlyTrendPoint {
 class FinanceState {
   final bool isLoading;
   final DateTime selectedMonth;
+  final String activeScope; // 'all' | 'personal' | 'family' | 'business'
   final List<AccountItem> accounts;
   final List<CategoryItem> categories;
   final List<TransactionItem> transactions;
   final List<BudgetItem> budgets;
   final List<GoalItem> goals;
   final List<RecurringRule> recurringRules;
+  final Map<String, String> learnedCategoryRules;
+  final List<WealthItem> wealthItems;
+  final List<DebtItem> debtItems;
+  final List<InvoiceItem> invoices;
+  final List<AssetItem> assets;
 
   const FinanceState({
     this.isLoading = true,
     required this.selectedMonth,
+    this.activeScope = 'all',
     this.accounts = const [],
     this.categories = const [],
     this.transactions = const [],
     this.budgets = const [],
     this.goals = const [],
     this.recurringRules = const [],
+    this.learnedCategoryRules = const {},
+    this.wealthItems = const [],
+    this.debtItems = const [],
+    this.invoices = const [],
+    this.assets = const [],
   });
 
   FinanceState copyWith({
     bool? isLoading,
     DateTime? selectedMonth,
+    String? activeScope,
     List<AccountItem>? accounts,
     List<CategoryItem>? categories,
     List<TransactionItem>? transactions,
     List<BudgetItem>? budgets,
     List<GoalItem>? goals,
     List<RecurringRule>? recurringRules,
+    Map<String, String>? learnedCategoryRules,
+    List<WealthItem>? wealthItems,
+    List<DebtItem>? debtItems,
+    List<InvoiceItem>? invoices,
+    List<AssetItem>? assets,
   }) =>
       FinanceState(
         isLoading: isLoading ?? this.isLoading,
         selectedMonth: selectedMonth ?? this.selectedMonth,
+        activeScope: activeScope ?? this.activeScope,
         accounts: accounts ?? this.accounts,
         categories: categories ?? this.categories,
         transactions: transactions ?? this.transactions,
         budgets: budgets ?? this.budgets,
         goals: goals ?? this.goals,
         recurringRules: recurringRules ?? this.recurringRules,
+        learnedCategoryRules: learnedCategoryRules ?? this.learnedCategoryRules,
+        wealthItems: wealthItems ?? this.wealthItems,
+        debtItems: debtItems ?? this.debtItems,
+        invoices: invoices ?? this.invoices,
+        assets: assets ?? this.assets,
       );
+
+  bool matchesScope(TransactionItem t) {
+    if (activeScope == 'all') return true;
+    if (activeScope == 'business') return t.isBusiness || t.ledgerScope == 'business';
+    return t.ledgerScope == activeScope;
+  }
+
+  List<TransactionItem> get scopedTransactions =>
+      transactions.where(matchesScope).toList();
 
   Map<String, CategoryItem> get categoryMap =>
       {for (final c in categories) c.id: c};
@@ -67,29 +102,63 @@ class FinanceState {
 
   String get currentMonthKey => Formatters.monthKey(selectedMonth);
 
-  List<TransactionItem> get monthTransactions => transactions
+  List<TransactionItem> get monthTransactions => scopedTransactions
       .where((t) =>
           t.date.year == selectedMonth.year &&
           t.date.month == selectedMonth.month)
       .toList();
 
   double get monthIncome => monthTransactions
-      .where((t) => t.type == TransactionType.income)
+      .where(AccountantEngine.isCountedIncome)
       .fold(0.0, (sum, t) => sum + t.amount);
 
   double get monthExpense => monthTransactions
-      .where((t) => t.type == TransactionType.expense)
+      .where(AccountantEngine.isCountedExpense)
       .fold(0.0, (sum, t) => sum + t.amount);
 
   double get prevMonthExpense {
     final prev = DateTime(selectedMonth.year, selectedMonth.month - 1, 1);
-    return transactions
+    return scopedTransactions
         .where((t) =>
-            t.type == TransactionType.expense &&
+            AccountantEngine.isCountedExpense(t) &&
             t.date.year == prev.year &&
             t.date.month == prev.month)
         .fold(0.0, (sum, t) => sum + t.amount);
   }
+
+  SafeToSpendResult get safeToSpend => AccountantEngine.calculateSafeToSpend(
+        accounts: accounts,
+        transactions: transactions,
+        rules: recurringRules,
+        currentBudgets: currentMonthBudgets,
+      );
+
+  CashFlowForecastResult get cashFlowForecast => AccountantEngine.forecastCashFlow(
+        accounts: accounts,
+        transactions: transactions,
+        rules: recurringRules,
+      );
+
+  List<BillCalendarItem> get billCalendar => AccountantEngine.buildBillCalendar(
+        rules: recurringRules,
+        transactions: transactions,
+      );
+
+  MonthlyCloseReport get monthlyClose => AccountantEngine.buildMonthlyClose(
+        month: selectedMonth,
+        transactions: transactions,
+        categoryMap: categoryMap,
+        budgets: currentMonthBudgets,
+        rules: recurringRules,
+      );
+
+  List<LeakFinding> get leakFindings => AccountantEngine.findLeaks(
+        transactions: transactions,
+        rules: recurringRules,
+      );
+
+  ReconciliationReport get reconciliationReport =>
+      AccountantEngine.analyzeLedger(transactions);
 
   double accountBalance(AccountItem acc) {
     double bal = acc.initialBalance;
@@ -107,7 +176,7 @@ class FinanceState {
   Map<String, double> get monthCategorySpend {
     final map = <String, double>{};
     for (final t in monthTransactions) {
-      if (t.type == TransactionType.expense) {
+      if (AccountantEngine.isCountedExpense(t)) {
         map[t.categoryId] = (map[t.categoryId] ?? 0) + t.amount;
       }
     }
@@ -121,14 +190,14 @@ class FinanceState {
     final points = <MonthlyTrendPoint>[];
     for (int i = 5; i >= 0; i--) {
       final m = DateTime(selectedMonth.year, selectedMonth.month - i, 1);
-      final mTx = transactions.where(
+      final mTx = scopedTransactions.where(
         (t) => t.date.year == m.year && t.date.month == m.month,
       );
       final inc = mTx
-          .where((t) => t.type == TransactionType.income)
+          .where(AccountantEngine.isCountedIncome)
           .fold(0.0, (s, t) => s + t.amount);
       final exp = mTx
-          .where((t) => t.type == TransactionType.expense)
+          .where(AccountantEngine.isCountedExpense)
           .fold(0.0, (s, t) => s + t.amount);
       const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       points.add(MonthlyTrendPoint(
@@ -277,16 +346,34 @@ class FinanceNotifier extends StateNotifier<FinanceState> {
     final budgets = await _db.getBudgets();
     final goals = await _db.getGoals();
     final rules = await _db.getRecurringRules();
+    final learned = await _db.getLearnedCategoryRules();
+    final wealth = await _db.getWealthItems();
+    final debts = await _db.getDebtItems();
+    final invoices = await _db.getInvoices();
+    final assets = await _db.getAssets();
+
+    final scope = _ref.read(settingsProvider).activeLedgerScope;
 
     state = state.copyWith(
       isLoading: false,
+      activeScope: scope,
       accounts: accounts,
       categories: categories,
       transactions: transactions,
       budgets: budgets,
       goals: goals,
       recurringRules: rules,
+      learnedCategoryRules: learned,
+      wealthItems: wealth,
+      debtItems: debts,
+      invoices: invoices,
+      assets: assets,
     );
+  }
+
+  Future<void> setLedgerScope(String scope) async {
+    await _ref.read(settingsProvider.notifier).setActiveLedgerScope(scope);
+    state = state.copyWith(activeScope: scope);
   }
 
   void setSelectedMonth(DateTime month) {
@@ -304,23 +391,131 @@ class FinanceNotifier extends StateNotifier<FinanceState> {
   }
 
   Future<void> addOrUpdateTransaction(TransactionItem tx) async {
-    await _db.upsertTransaction(tx);
-    if (tx.isRecurring) {
+    final detectedTransfer = tx.isTransfer || AccountantEngine.looksLikeTransfer(tx);
+    final toSave = TransactionItem(
+      id: tx.id,
+      amount: tx.amount,
+      type: tx.type,
+      categoryId: tx.categoryId,
+      accountId: tx.accountId,
+      note: tx.note,
+      merchant: tx.merchant,
+      date: tx.date,
+      paymentMode: tx.paymentMode,
+      recurringInterval: tx.recurringInterval,
+      receiptPath: tx.receiptPath,
+      createdAt: tx.createdAt,
+      isTransfer: detectedTransfer,
+      transferAccountId: tx.transferAccountId,
+      isBusiness: tx.isBusiness || tx.ledgerScope == 'business',
+      taxTag: tx.taxTag,
+      ledgerScope: tx.ledgerScope,
+    );
+    await _db.upsertTransaction(toSave);
+    if (toSave.merchant.trim().length >= 2 && !toSave.isTransfer) {
+      await _db.saveLearnedCategoryRule(toSave.merchant, toSave.categoryId);
+    }
+    if (toSave.isRecurring) {
       final rule = RecurringRule(
-        id: 'rec_${tx.id}',
-        title: tx.merchant.isNotEmpty ? tx.merchant : (tx.note.isNotEmpty ? tx.note : 'Recurring'),
-        amount: tx.amount,
-        type: tx.type,
-        categoryId: tx.categoryId,
-        accountId: tx.accountId,
-        paymentMode: tx.paymentMode,
-        interval: tx.recurringInterval,
-        nextDueDate: _nextDate(tx.date, tx.recurringInterval),
+        id: 'rec_${toSave.id}',
+        title: toSave.merchant.isNotEmpty
+            ? toSave.merchant
+            : (toSave.note.isNotEmpty ? toSave.note : 'Recurring'),
+        amount: toSave.amount,
+        type: toSave.type,
+        categoryId: toSave.categoryId,
+        accountId: toSave.accountId,
+        paymentMode: toSave.paymentMode,
+        interval: toSave.recurringInterval,
+        nextDueDate: _nextDate(toSave.date, toSave.recurringInterval),
       );
       await _db.upsertRecurringRule(rule);
     }
     await refresh();
-    await _checkBudgetThresholdAlert(tx);
+    await _checkBudgetThresholdAlert(toSave);
+  }
+
+  Future<void> markAsTransfer(TransactionItem tx, {bool isTransfer = true}) async {
+    await _db.upsertTransaction(
+      TransactionItem(
+        id: tx.id,
+        amount: tx.amount,
+        type: tx.type,
+        categoryId: tx.categoryId,
+        accountId: tx.accountId,
+        note: tx.note,
+        merchant: tx.merchant,
+        date: tx.date,
+        paymentMode: tx.paymentMode,
+        recurringInterval: tx.recurringInterval,
+        receiptPath: tx.receiptPath,
+        createdAt: tx.createdAt,
+        isTransfer: isTransfer,
+        transferAccountId: tx.transferAccountId,
+        isBusiness: tx.isBusiness,
+        taxTag: tx.taxTag,
+        ledgerScope: tx.ledgerScope,
+      ),
+    );
+    await refresh();
+  }
+
+  Future<void> saveWealth(WealthItem item) async {
+    await _db.upsertWealthItem(item);
+    await refresh();
+  }
+
+  Future<void> deleteWealth(String id) async {
+    await _db.deleteWealthItem(id);
+    await refresh();
+  }
+
+  Future<void> saveDebt(DebtItem item) async {
+    await _db.upsertDebtItem(item);
+    await refresh();
+  }
+
+  Future<void> deleteDebt(String id) async {
+    await _db.deleteDebtItem(id);
+    await refresh();
+  }
+
+  Future<void> saveInvoice(InvoiceItem item) async {
+    await _db.upsertInvoice(item);
+    await refresh();
+  }
+
+  Future<void> updateInvoiceStatus(InvoiceItem inv, String newStatus) async {
+    await _db.upsertInvoice(
+      InvoiceItem(
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        clientName: inv.clientName,
+        clientPhone: inv.clientPhone,
+        subtotal: inv.subtotal,
+        gstPercent: inv.gstPercent,
+        tdsPercent: inv.tdsPercent,
+        status: newStatus,
+        dueDate: inv.dueDate,
+        createdAt: inv.createdAt,
+      ),
+    );
+    await refresh();
+  }
+
+  Future<void> deleteInvoice(String id) async {
+    await _db.deleteInvoice(id);
+    await refresh();
+  }
+
+  Future<void> saveAsset(AssetItem item) async {
+    await _db.upsertAsset(item);
+    await refresh();
+  }
+
+  Future<void> deleteAsset(String id) async {
+    await _db.deleteAsset(id);
+    await refresh();
   }
 
   DateTime _nextDate(DateTime from, RecurringInterval interval) {

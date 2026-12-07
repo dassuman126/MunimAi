@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../db/app_database.dart';
+import 'backup_crypto_service.dart';
 
 class GoogleUserSession {
   final String email;
@@ -36,13 +37,12 @@ class DriveBackupInfo {
   });
 }
 
-/// Handles Gmail / Google Sign-In and Pro Google Drive (AppData) backup & restore.
-/// All transaction backups go directly from the user's phone to the user's own Google Drive.
+/// Handles Gmail / Google Sign-In and Pro AES-256 encrypted Google Drive (AppData) backup & restore.
 class GoogleDriveBackupService {
   GoogleDriveBackupService._();
   static final GoogleDriveBackupService instance = GoogleDriveBackupService._();
 
-  static const String _backupFileName = 'munim_ai_backup.json';
+  static const String _backupFileName = 'munim_ai_backup_enc.json';
   static const List<String> _driveScopes = [
     'email',
     'profile',
@@ -109,7 +109,7 @@ class GoogleDriveBackupService {
     final headers = await _getDriveAuthHeaders();
     final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
       'spaces': 'appDataFolder',
-      'q': "name = '$_backupFileName' and trashed = false",
+      'q': "(name = '$_backupFileName' or name = 'munim_ai_backup.json') and trashed = false",
       'fields': 'files(id, name, modifiedTime, size)',
       'orderBy': 'modifiedTime desc',
       'pageSize': '1',
@@ -132,10 +132,16 @@ class GoogleDriveBackupService {
     );
   }
 
-  Future<DriveBackupInfo> backupToGoogleDrive() async {
+  Future<DriveBackupInfo> backupToGoogleDrive({
+    required String passphrase,
+  }) async {
     final headers = await _getDriveAuthHeaders();
-    final payload = await AppDatabase.instance.exportBackupPayload();
-    final jsonBytes = utf8.encode(jsonEncode(payload));
+    final rawPayload = await AppDatabase.instance.exportBackupPayload();
+    final encrypted = await BackupCryptoService.instance.encryptPayload(
+      rawPayload,
+      passphrase,
+    );
+    final jsonBytes = utf8.encode(jsonEncode(encrypted));
     final existing = await findLatestDriveBackup();
 
     const boundary = 'munim_ai_drive_boundary_v1';
@@ -187,7 +193,9 @@ class GoogleDriveBackupService {
     );
   }
 
-  Future<int> restoreFromGoogleDrive() async {
+  Future<int> restoreFromGoogleDrive({
+    required Future<String?> Function() promptPassphrase,
+  }) async {
     final headers = await _getDriveAuthHeaders();
     final info = await findLatestDriveBackup();
     if (info == null) {
@@ -201,33 +209,63 @@ class GoogleDriveBackupService {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('Google Drive download failed (${res.statusCode})');
     }
-    final payload = jsonDecode(res.body) as Map<String, dynamic>;
+    final rawJson = jsonDecode(res.body) as Map<String, dynamic>;
+    final pass = BackupCryptoService.instance.isEncryptedEnvelope(rawJson)
+        ? await promptPassphrase()
+        : null;
+    if (BackupCryptoService.instance.isEncryptedEnvelope(rawJson) &&
+        (pass == null || pass.isEmpty)) {
+      throw Exception('Restore cancelled: passphrase required.');
+    }
+    final payload = await BackupCryptoService.instance.decryptPayload(
+      rawJson,
+      pass,
+    );
     return AppDatabase.instance.restoreBackupPayload(payload);
   }
 
-  /// Fallback / portable JSON backup to device share sheet (Gmail/Drive/Files)
-  Future<File> exportLocalJsonBackup() async {
+  /// Encrypted AES-256 local JSON backup to device share sheet
+  Future<File> exportEncryptedBackup({required String passphrase}) async {
     final payload = await AppDatabase.instance.exportBackupPayload();
+    final encrypted = await BackupCryptoService.instance.encryptPayload(
+      payload,
+      passphrase,
+    );
     final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/munim_ai_backup_${DateTime.now().millisecondsSinceEpoch}.json');
-    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(payload));
+    final file = File(
+      '${dir.path}/munim_ai_encrypted_${DateTime.now().millisecondsSinceEpoch}.json',
+    );
+    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(encrypted));
     await Share.shareXFiles(
       [XFile(file.path)],
-      subject: 'MunimAI Encrypted/JSON Ledger Backup',
+      subject: 'MunimAI AES-256 Encrypted Ledger Backup',
     );
     return file;
   }
 
-  Future<int?> importLocalJsonBackup() async {
+  Future<int?> importBackupFile({
+    required Future<String?> Function() promptPassphrase,
+  }) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['json'],
+      allowedExtensions: ['json', 'munimbak'],
     );
     if (result == null || result.files.isEmpty) return null;
     final path = result.files.first.path;
     if (path == null) return null;
     final content = await File(path).readAsString();
-    final payload = jsonDecode(content) as Map<String, dynamic>;
+    final rawJson = jsonDecode(content) as Map<String, dynamic>;
+    final pass = BackupCryptoService.instance.isEncryptedEnvelope(rawJson)
+        ? await promptPassphrase()
+        : null;
+    if (BackupCryptoService.instance.isEncryptedEnvelope(rawJson) &&
+        (pass == null || pass.isEmpty)) {
+      return null;
+    }
+    final payload = await BackupCryptoService.instance.decryptPayload(
+      rawJson,
+      pass,
+    );
     return AppDatabase.instance.restoreBackupPayload(payload);
   }
 }

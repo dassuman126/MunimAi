@@ -52,7 +52,10 @@ class ParsedVoiceCommand {
 
 /// Parses bank SMS, UPI alerts, voice transcripts, scanned bills, and natural-language queries.
 class SmartParserService {
-  static ParsedTransactionDraft parse(String input) {
+  static ParsedTransactionDraft parse(
+    String input, {
+    Map<String, String> learnedRules = const {},
+  }) {
     final text = input.trim();
     final lower = text.toLowerCase();
 
@@ -75,7 +78,7 @@ class SmartParserService {
       }
     }
 
-    // Determine income vs expense
+    // Determine income vs expense (English + Hindi/Hinglish + Bengali)
     final isIncome = lower.contains('credited') ||
         lower.contains('received') ||
         lower.contains('salary') ||
@@ -84,7 +87,13 @@ class SmartParserService {
         lower.contains('dividend') ||
         lower.contains('income') ||
         lower.contains('deposited') ||
-        lower.contains('earned');
+        lower.contains('earned') ||
+        lower.contains('mila') ||
+        lower.contains('aaya') ||
+        lower.contains('tankha') ||
+        lower.contains('vetan') ||
+        lower.contains('beton') ||
+        lower.contains('peyechi');
 
     final type = isIncome ? TransactionType.income : TransactionType.expense;
 
@@ -129,7 +138,20 @@ class SmartParserService {
       }
     }
 
-    final categoryId = guessCategoryId(lower, isIncome);
+    var categoryId = guessCategoryId(lower, isIncome);
+    final merchantLower = merchant.trim().toLowerCase();
+    if (learnedRules.isNotEmpty) {
+      if (merchantLower.isNotEmpty && learnedRules.containsKey(merchantLower)) {
+        categoryId = learnedRules[merchantLower]!;
+      } else {
+        for (final entry in learnedRules.entries) {
+          if (lower.contains(entry.key)) {
+            categoryId = entry.value;
+            break;
+          }
+        }
+      }
+    }
 
     return ParsedTransactionDraft(
       amount: amount,
@@ -151,17 +173,17 @@ class SmartParserService {
       }
       return 'cat_salary';
     }
-    if (_hasAny(lower, ['swiggy', 'zomato', 'cafe', 'coffee', 'restaurant', 'dinner', 'lunch', 'breakfast', 'tea', 'pizza', 'burger', 'biryani', 'food', 'dining'])) {
-      return 'cat_food';
-    } else if (_hasAny(lower, ['blinkit', 'zepto', 'bigbasket', 'dmart', 'grocery', 'groceries', 'milk', 'vegetables', 'fruits', 'supermarket'])) {
+    if (_hasAny(lower, ['blinkit', 'zepto', 'bigbasket', 'dmart', 'grocery', 'groceries', 'milk', 'vegetables', 'fruits', 'supermarket', 'sabzi', 'doodh', 'rashan', 'bazaar', 'mudikhana'])) {
       return 'cat_groceries';
-    } else if (_hasAny(lower, ['uber', 'ola', 'rapido', 'metro', 'petrol', 'diesel', 'fuel', 'cab', 'auto', 'bus', 'train', 'flight', 'transport'])) {
+    } else if (_hasAny(lower, ['swiggy', 'zomato', 'cafe', 'coffee', 'restaurant', 'dinner', 'lunch', 'breakfast', 'tea', 'pizza', 'burger', 'biryani', 'food', 'dining', 'khana', 'chai', 'nashta', 'khabar'])) {
+      return 'cat_food';
+    } else if (_hasAny(lower, ['uber', 'ola', 'rapido', 'metro', 'petrol', 'diesel', 'fuel', 'cab', 'auto', 'bus', 'train', 'flight', 'transport', 'kiraya', 'bhada', 'yatra'])) {
       return 'cat_transport';
-    } else if (_hasAny(lower, ['rent', 'electricity', 'water', 'wifi', 'broadband', 'jio', 'airtel', 'gas', 'bill', 'recharge'])) {
+    } else if (_hasAny(lower, ['rent', 'electricity', 'water', 'wifi', 'broadband', 'jio', 'airtel', 'gas', 'bill', 'recharge', 'bijli', 'makan'])) {
       return 'cat_rent';
-    } else if (_hasAny(lower, ['amazon', 'flipkart', 'myntra', 'ajio', 'shoes', 'clothes', 'shopping', 'mall'])) {
+    } else if (_hasAny(lower, ['amazon', 'flipkart', 'myntra', 'ajio', 'shoes', 'clothes', 'shopping', 'mall', 'kapda', 'kharidari', 'kenakata'])) {
       return 'cat_shopping';
-    } else if (_hasAny(lower, ['pharmacy', 'apollo', 'hospital', 'doctor', 'clinic', 'medicine', 'health', 'gym', 'medical'])) {
+    } else if (_hasAny(lower, ['pharmacy', 'apollo', 'hospital', 'doctor', 'clinic', 'medicine', 'health', 'gym', 'medical', 'dawai', 'osudh'])) {
       return 'cat_health';
     } else if (_hasAny(lower, ['netflix', 'spotify', 'prime', 'hotstar', 'youtube', 'movie', 'pvr', 'inox', 'game', 'ott'])) {
       return 'cat_ent';
@@ -261,6 +283,12 @@ class SmartParserService {
       'subscription',
       'expense ',
       'income ',
+      'kharch',
+      'diya',
+      'mila',
+      'khoroch',
+      'aaya',
+      'peyechi',
     ]);
 
     if (hasAmount && hasAddVerb) {

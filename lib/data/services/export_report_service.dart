@@ -5,7 +5,9 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/utils/formatters.dart';
+import '../../domain/models/advanced_models.dart';
 import '../../domain/models/finance_models.dart';
+import 'accountant_engine.dart';
 
 class ExportReportService {
   static Future<void> exportCsvAndShare({
@@ -162,6 +164,144 @@ class ExportReportService {
           ],
         ),
       ),
+    );
+  }
+
+  /// CA Year-End Pack PDF (P&L, 44AD/44ADA, GST GSTR-1/3B, TDS 26AS, Advance Tax, Assets, ITR Prep)
+  static Future<void> generateAndShareCaYearEndPack({
+    required BusinessBooksSummary business,
+    required TaxComparisonResult taxResult,
+    required AdvanceTaxPlan advanceTax,
+    required List<InvoiceItem> invoices,
+    required List<AssetItem> assets,
+  }) async {
+    final doc = pw.Document();
+    final fyLabel =
+        'FY ${taxResult.assessmentStartYear}-${(taxResult.assessmentStartYear + 1) % 100}';
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        build: (_) => [
+          pw.Container(
+            padding: const pw.EdgeInsets.all(16),
+            decoration: pw.BoxDecoration(
+              color: PdfColor.fromHex('#5B5BD6'),
+              borderRadius: pw.BorderRadius.circular(10),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  'MunimAI — CA Year-End & ITR Audit Pack ($fyLabel)',
+                  style: pw.TextStyle(
+                    color: PdfColors.white,
+                    fontSize: 18,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  'Generated locally on-device · Zero portal passwords or server financial storage',
+                  style: const pw.TextStyle(color: PdfColors.white, fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 14),
+          pw.Text('1. Business Profit & Loss vs Presumptive Books',
+              style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 6),
+          pw.TableHelper.fromTextArray(
+            headers: ['Metric', 'Amount (INR)'],
+            data: [
+              ['Gross Business Income / Paid Invoices', 'Rs.${business.businessIncome.toStringAsFixed(0)}'],
+              ['Direct Business Expenses', 'Rs.${business.businessExpense.toStringAsFixed(0)}'],
+              ['Claimable Receipt-Backed Expenses', 'Rs.${business.claimableExpenseTotal.toStringAsFixed(0)}'],
+              ['Annual Asset Depreciation', 'Rs.${business.annualDepreciation.toStringAsFixed(0)}'],
+              ['Actual Net Profit', 'Rs.${business.actualNetProfit.toStringAsFixed(0)}'],
+              ['Sec 44ADA (50% Presumptive)', 'Rs.${business.presumptive44AdaProfit.toStringAsFixed(0)}'],
+              ['Sec 44AD (6% Digital / 8% Cash)', 'Rs.${business.presumptive44Ad6PctProfit.toStringAsFixed(0)} / Rs.${business.presumptive44Ad8PctProfit.toStringAsFixed(0)}'],
+            ],
+          ),
+          pw.SizedBox(height: 6),
+          pw.Bullet(text: business.bestBookHint),
+          if (business.missingReceiptExpenses.isNotEmpty)
+            pw.Bullet(
+              text:
+                  'Audit Alert: ${business.missingReceiptExpenses.length} business expenses >= Rs.500 are missing attached receipts.',
+            ),
+          pw.SizedBox(height: 12),
+          pw.Text('2. GST & TDS (Form 26AS Match) Summary',
+              style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 6),
+          pw.TableHelper.fromTextArray(
+            headers: ['Schedule', 'Value'],
+            data: [
+              ['GSTR-1 Outward GST Billed', 'Rs.${business.gstOutputCollected.toStringAsFixed(0)}'],
+              ['GSTR-3B Est. Input Tax Credit (ITC)', 'Rs.${business.gstInputCredit.toStringAsFixed(0)}'],
+              ['Net GST Payable Estimate', 'Rs.${business.gstNetPayable.toStringAsFixed(0)}'],
+              ['Book TDS Receivable (Invoices + Ledger)', 'Rs.${business.totalBookTds.toStringAsFixed(0)}'],
+              ['Form 26AS TDS Entered / Imported', 'Rs.${business.form26asTds.toStringAsFixed(0)}'],
+              ['TDS Match Status', business.tdsMatched ? 'MATCHED' : 'VARIANCE Rs.${business.tdsVariance.toStringAsFixed(0)}'],
+            ],
+          ),
+          if (business.gstLimitAlert != null) pw.Bullet(text: business.gstLimitAlert!),
+          pw.SizedBox(height: 12),
+          pw.Text('3. ITR Regime Comparison & Advance Tax',
+              style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 6),
+          pw.Bullet(text: 'Gross Income: Rs.${taxResult.grossIncome.toStringAsFixed(0)}'),
+          pw.Bullet(text: 'Recommended: ${taxResult.recommendedRegime} (New Rs.${taxResult.newRegimeTax.toStringAsFixed(0)} vs Old Rs.${taxResult.oldRegimeTax.toStringAsFixed(0)})'),
+          pw.Bullet(text: 'Suggested ITR Form: ${taxResult.suggestedItrForm}'),
+          pw.Bullet(text: 'Advance Tax Net Due: Rs.${advanceTax.netTaxPayable.toStringAsFixed(0)} (${advanceTax.nextDueReminder})'),
+          if (invoices.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text('4. Invoice Register (${invoices.length})',
+                style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 6),
+            pw.TableHelper.fromTextArray(
+              headers: ['Invoice #', 'Client', 'Subtotal', 'GST', 'TDS', 'Status'],
+              data: invoices
+                  .map((i) => [
+                        i.invoiceNumber,
+                        i.clientName,
+                        'Rs.${i.subtotal.toStringAsFixed(0)}',
+                        'Rs.${i.gstAmount.toStringAsFixed(0)}',
+                        'Rs.${i.tdsAmount.toStringAsFixed(0)}',
+                        i.status.toUpperCase(),
+                      ])
+                  .toList(),
+            ),
+          ],
+          if (assets.isNotEmpty) ...[
+            pw.SizedBox(height: 12),
+            pw.Text('5. Asset Register & WDV Depreciation (${assets.length})',
+                style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 6),
+            pw.TableHelper.fromTextArray(
+              headers: ['Asset', 'Purchase Cost', 'Dep %', 'Current WDV'],
+              data: assets
+                  .map((a) => [
+                        a.name,
+                        'Rs.${a.purchaseCost.toStringAsFixed(0)}',
+                        '${a.depreciationRatePercent}%',
+                        'Rs.${a.currentBookValue(DateTime.now()).toStringAsFixed(0)}',
+                      ])
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final bytes = await doc.save();
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/MunimAI_CA_YearEnd_Pack_${taxResult.assessmentStartYear}.pdf');
+    await file.writeAsBytes(bytes);
+    await Share.shareXFiles(
+      [XFile(file.path)],
+      text: 'MunimAI CA Year-End & ITR Pack ($fyLabel)',
     );
   }
 }

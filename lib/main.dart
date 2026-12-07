@@ -9,10 +9,14 @@ import 'features/analytics/analytics_screen.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/import/bank_statement_import_screen.dart';
 import 'features/notifications/notifications_screen.dart';
+import 'features/onboarding/app_tour_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
+import 'features/onboarding/splash_screen.dart';
+import 'features/planner/accountant_hub_screen.dart';
 import 'features/security/lock_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/shell/app_shell.dart';
+import 'features/tools/wealth_debt_tax_screen.dart';
 import 'providers/auth_provider.dart';
 import 'providers/settings_provider.dart';
 
@@ -45,6 +49,18 @@ final _routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/notifications',
         builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: '/accountant-hub',
+        builder: (context, state) => const AccountantHubScreen(),
+      ),
+      GoRoute(
+        path: '/wealth-tax',
+        builder: (context, state) => const WealthDebtTaxScreen(),
+      ),
+      GoRoute(
+        path: '/tour',
+        builder: (context, state) => const AppTourScreen(),
       ),
       GoRoute(
         path: '/analytics',
@@ -88,11 +104,26 @@ class MunimAiApp extends ConsumerWidget {
   }
 }
 
-class _RootGate extends ConsumerWidget {
+class _RootGate extends ConsumerStatefulWidget {
   const _RootGate();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends ConsumerState<_RootGate> {
+  bool _splashDone = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_splashDone) {
+      return SplashScreen(
+        onFinished: () {
+          if (mounted) setState(() => _splashDone = true);
+        },
+      );
+    }
+
     final settings = ref.watch(settingsProvider);
     final auth = ref.watch(authProvider);
 

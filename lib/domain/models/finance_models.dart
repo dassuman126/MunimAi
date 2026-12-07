@@ -8,7 +8,7 @@ enum RecurringInterval { none, daily, weekly, monthly, yearly }
 
 enum AiProviderType { free, gemini, claude, openai, openrouter }
 
-enum SubscriptionTier { free, proByok, proHosted }
+enum SubscriptionTier { free, proByok, proHosted, proProfessional }
 
 class AccountItem {
   final String id;
@@ -111,6 +111,11 @@ class TransactionItem {
   final RecurringInterval recurringInterval;
   final String? receiptPath;
   final DateTime createdAt;
+  final bool isTransfer;
+  final String? transferAccountId;
+  final bool isBusiness;
+  final String taxTag; // '', '123_80C', '80D', 'HRA', 'GST_INPUT', 'TDS'
+  final String ledgerScope; // 'personal' | 'family' | 'business'
 
   const TransactionItem({
     required this.id,
@@ -125,6 +130,11 @@ class TransactionItem {
     this.recurringInterval = RecurringInterval.none,
     this.receiptPath,
     required this.createdAt,
+    this.isTransfer = false,
+    this.transferAccountId,
+    this.isBusiness = false,
+    this.taxTag = '',
+    this.ledgerScope = 'personal',
   });
 
   bool get isRecurring => recurringInterval != RecurringInterval.none;
@@ -142,6 +152,11 @@ class TransactionItem {
         'recurring_interval': recurringInterval.name,
         'receipt_path': receiptPath,
         'created_at': createdAt.millisecondsSinceEpoch,
+        'is_transfer': isTransfer ? 1 : 0,
+        'transfer_account_id': transferAccountId,
+        'is_business': isBusiness ? 1 : 0,
+        'tax_tag': taxTag,
+        'ledger_scope': ledgerScope,
       };
 
   factory TransactionItem.fromMap(Map<String, dynamic> m) => TransactionItem(
@@ -165,6 +180,11 @@ class TransactionItem {
         ),
         receiptPath: m['receipt_path'] as String?,
         createdAt: DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int),
+        isTransfer: (m['is_transfer'] as int? ?? 0) == 1,
+        transferAccountId: m['transfer_account_id'] as String?,
+        isBusiness: (m['is_business'] as int? ?? 0) == 1,
+        taxTag: m['tax_tag'] as String? ?? '',
+        ledgerScope: m['ledger_scope'] as String? ?? 'personal',
       );
 }
 
@@ -537,6 +557,8 @@ class UserProfile {
         return 'pro_byok';
       case SubscriptionTier.proHosted:
         return 'pro_hosted';
+      case SubscriptionTier.proProfessional:
+        return 'pro_professional';
     }
   }
 
@@ -548,6 +570,9 @@ class UserProfile {
       case 'pro_hosted':
       case 'proHosted':
         return SubscriptionTier.proHosted;
+      case 'pro_professional':
+      case 'proProfessional':
+        return SubscriptionTier.proProfessional;
       default:
         return SubscriptionTier.free;
     }

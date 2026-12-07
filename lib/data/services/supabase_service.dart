@@ -99,27 +99,15 @@ class SupabaseService {
   Future<UserProfile?> signInWithPassword({
     required String identifier,
     required String password,
+    String? resolvedEmail,
   }) async {
     if (!isConfigured) return null;
 
-    String email = identifier.trim();
+    final email = (resolvedEmail ?? identifier).trim().toLowerCase();
     if (!email.contains('@')) {
-      // Resolve username -> email from user_profiles
-      final lookup = await http
-          .get(
-            Uri.parse('$_url/rest/v1/user_profiles?username=eq.${Uri.encodeComponent(email)}&select=email'),
-            headers: _headers,
-          )
-          .timeout(const Duration(seconds: 15));
-      if (lookup.statusCode >= 200 && lookup.statusCode < 300) {
-        final rows = jsonDecode(lookup.body) as List<dynamic>;
-        if (rows.isEmpty) {
-          throw Exception('Username not found');
-        }
-        email = rows.first['email'] as String;
-      } else {
-        throw Exception('Could not resolve username');
-      }
+      throw Exception(
+        'Please sign in with your registered Email address on a new device.',
+      );
     }
 
     final res = await http
@@ -325,6 +313,27 @@ class SupabaseService {
     return null;
   }
 
+  /// Fetches ONLY non-secret public module toggle flags from app_config.
+  Future<Map<String, bool>> fetchEnabledModules() async {
+    if (!isConfigured) return const {};
+    try {
+      final res = await http
+          .get(
+            Uri.parse("$_url/rest/v1/app_config?key=eq.enabled_modules_json&select=value"),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final list = jsonDecode(res.body) as List<dynamic>;
+        if (list.isNotEmpty) {
+          final parsed = jsonDecode(list.first['value'].toString()) as Map<String, dynamic>;
+          return parsed.map((k, v) => MapEntry(k, v == true));
+        }
+      }
+    } catch (_) {}
+    return const {};
+  }
+
   Future<void> submitSupportTicket({
     required String userId,
     required String email,
@@ -350,6 +359,35 @@ class SupabaseService {
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception(_extractError(res.body, 'Failed to submit support ticket'));
     }
+  }
+
+  Future<String> callHostedAiProxy({
+    required String prompt,
+    required String summaryContext,
+    String endpointBase = 'https://munim-admin.vercel.app',
+  }) async {
+    if (_accessToken == null || _accessToken!.isEmpty) {
+      throw Exception('Sign in with your Supabase account to use Hosted AI.');
+    }
+    final res = await http
+        .post(
+          Uri.parse('$endpointBase/api/ai/chat'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $_accessToken',
+          },
+          body: jsonEncode({
+            'prompt': prompt,
+            'summaryContext': summaryContext,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return (data['reply'] as String?) ?? 'No response.';
+    }
+    throw Exception(data['error']?.toString() ?? 'Hosted AI error');
   }
 
   Future<void> signOut() async {

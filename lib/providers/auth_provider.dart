@@ -157,9 +157,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
       UserProfile? profile;
 
       if (SupabaseService.instance.isConfigured) {
+        final localHint = !key.contains('@')
+            ? (await _verifyLocalCredential(key, password))?.email
+            : null;
         profile = await SupabaseService.instance.signInWithPassword(
           identifier: key,
           password: password,
+          resolvedEmail: localHint,
         );
       } else {
         profile = await _verifyLocalCredential(key, password);
@@ -286,6 +290,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final limit = await SupabaseService.instance.fetchFreeDailyLimit();
       if (limit != null) {
         await _ref.read(settingsProvider.notifier).setFreeDailyLimit(limit);
+      }
+
+      final modules = await SupabaseService.instance.fetchEnabledModules();
+      if (modules.isNotEmpty) {
+        _ref.read(settingsProvider.notifier).setEnabledModules(modules);
       }
 
       final remoteNotifs =

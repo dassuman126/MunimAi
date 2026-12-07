@@ -4,6 +4,7 @@ import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../domain/models/finance_models.dart';
+import 'accountant_engine.dart';
 import 'smart_parser_service.dart';
 
 class BankProfile {
@@ -26,6 +27,8 @@ class ParsedStatementRow {
   final String categoryId;
   final PaymentMode paymentMode;
   final String merchant;
+  final bool isTransfer;
+  final bool isDuplicateInLedger;
   bool selected;
 
   ParsedStatementRow({
@@ -36,6 +39,8 @@ class ParsedStatementRow {
     required this.categoryId,
     required this.paymentMode,
     required this.merchant,
+    this.isTransfer = false,
+    this.isDuplicateInLedger = false,
     this.selected = true,
   });
 }
@@ -78,10 +83,15 @@ class BankStatementImportService {
     BankProfile(code: 'KOTAK', name: 'Kotak Mahindra Bank', isNationalized: false),
   ];
 
-  Future<BankStatementImportResult?> pickAndParse({String bankCode = 'AUTO'}) async {
+  Future<BankStatementImportResult?> pickAndParse({
+    String bankCode = 'AUTO',
+    Map<String, String> learnedRules = const {},
+    List<TransactionItem> existingTransactions = const [],
+    bool allowPdf = false,
+  }) async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['xlsx', 'csv', 'txt'],
+      allowedExtensions: allowPdf ? ['xlsx', 'csv', 'txt', 'pdf'] : ['xlsx', 'csv', 'txt'],
     );
     if (picked == null || picked.files.isEmpty) return null;
     final file = picked.files.first;
@@ -95,6 +105,8 @@ class BankStatementImportService {
       fileName: file.name,
       extension: ext,
       bankCode: bankCode,
+      learnedRules: learnedRules,
+      existingTransactions: existingTransactions,
     );
   }
 
@@ -103,7 +115,18 @@ class BankStatementImportService {
     required String fileName,
     required String extension,
     String bankCode = 'AUTO',
+    Map<String, String> learnedRules = const {},
+    List<TransactionItem> existingTransactions = const [],
   }) {
+    if (extension == 'pdf') {
+      return _parsePdfStatement(
+        bytes: bytes,
+        fileName: fileName,
+        bankCode: bankCode,
+        learnedRules: learnedRules,
+        existingTransactions: existingTransactions,
+      );
+    }
     List<List<dynamic>> grid;
     if (extension == 'xlsx') {
       final excel = Excel.decodeBytes(bytes);
@@ -189,9 +212,17 @@ class BankStatementImportService {
 
       final draft = SmartParserService.parse(
         '$narration ${isIncome ? 'credited' : 'debited'} $amount',
+        learnedRules: learnedRules,
       );
       final mode = _detectPaymentModeFromNarration(narration);
       final merchant = _cleanMerchantFromNarration(narration, draft.merchant);
+      final isTransfer = _looksLikeStatementTransfer(narration);
+      final isDup = _existsInLedger(
+        existingTransactions: existingTransactions,
+        date: date,
+        amount: amount,
+        type: isIncome ? TransactionType.income : TransactionType.expense,
+      );
 
       parsedRows.add(
         ParsedStatementRow(
@@ -199,12 +230,12 @@ class BankStatementImportService {
           narration: narration.isEmpty ? merchant : narration,
           amount: amount,
           type: isIncome ? TransactionType.income : TransactionType.expense,
-          categoryId: SmartParserService.guessCategoryId(
-            narration.toLowerCase(),
-            isIncome,
-          ),
+          categoryId: draft.categoryId,
           paymentMode: mode,
           merchant: merchant,
+          isTransfer: isTransfer,
+          isDuplicateInLedger: isDup,
+          selected: !isDup,
         ),
       );
     }
@@ -425,6 +456,141 @@ class BankStatementImportService {
       return p.length > 28 ? p.substring(0, 28) : p;
     }
     return fallback;
+  }
+
+  bool _looksLikeStatementTransfer(String narration) {
+    final l = narration.toLowerCase();
+    return l.contains('self transfer') ||
+        l.contains('own account') ||
+        l.contains('credit card bill') ||
+        l.contains('cc payment') ||
+        l.contains('card payment');
+  }
+
+  bool _existsInLedger({
+    required List<TransactionItem> existingTransactions,
+    required DateTime date,
+    required double amount,
+    required TransactionType type,
+  }) {
+    return existingTransactions.any((t) =>
+        t.type == type &&
+        (t.amount - amount).abs() < 0.01 &&
+        t.date.difference(date).inDays.abs() <= 1);
+  }
+
+  /// Pure-Dart digital PDF bank statement parser (extracts text streams & FlateDecode blocks).
+  BankStatementImportResult _parsePdfStatement({
+    required List<int> bytes,
+    required String fileName,
+    required String bankCode,
+    required Map<String, String> learnedRules,
+    required List<TransactionItem> existingTransactions,
+  }) {
+    final rawLatin = latin1.decode(bytes, allowInvalid: true);
+    final extracted = StringBuffer();
+
+    // Extract uncompressed & zlib-compressed PDF stream blocks
+    final streamRegex = RegExp(r'stream\r?\n([\s\S]*?)\r?\nendstream');
+    for (final m in streamRegex.allMatches(rawLatin)) {
+      final chunk = m.group(1) ?? '';
+      String decoded = chunk;
+      try {
+        final rawBytes = latin1.encode(chunk);
+        final unzipped = zlib.decode(rawBytes);
+        decoded = latin1.decode(unzipped, allowInvalid: true);
+      } catch (_) {}
+
+      final textMatches = RegExp(r'\(([^()]{1,120})\)').allMatches(decoded);
+      for (final tm in textMatches) {
+        extracted.write(tm.group(1));
+        extracted.write(' ');
+      }
+      extracted.writeln();
+    }
+
+    final textLines = extracted
+        .toString()
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+
+    final rows = <ParsedStatementRow>[];
+    final lineDateRegex = RegExp(r'^(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4})');
+    final amtRegex = RegExp(r'([0-9]{1,3}(?:,[0-9]{2,3})+|[0-9]+\.[0-9]{2})');
+
+    for (final line in textLines) {
+      final dm = lineDateRegex.firstMatch(line);
+      if (dm == null) continue;
+      final date = _parseFlexibleDate(dm.group(1)!);
+      if (date == null) continue;
+
+      final nums = amtRegex
+          .allMatches(line.substring(dm.end))
+          .map((m) => _parseAmount(m.group(1)!))
+          .where((v) => v > 0)
+          .toList();
+      if (nums.isEmpty) continue;
+
+      final amount = nums.first;
+      final lower = line.toLowerCase();
+      final isIncome = lower.contains(' cr') ||
+          lower.contains('credit') ||
+          lower.contains('deposit') ||
+          lower.contains('salary');
+      final draft = SmartParserService.parse(
+        '$line ${isIncome ? 'credited' : 'debited'} $amount',
+        learnedRules: learnedRules,
+      );
+      final isDup = _existsInLedger(
+        existingTransactions: existingTransactions,
+        date: date,
+        amount: amount,
+        type: isIncome ? TransactionType.income : TransactionType.expense,
+      );
+      rows.add(
+        ParsedStatementRow(
+          date: date,
+          narration: line,
+          amount: amount,
+          type: isIncome ? TransactionType.income : TransactionType.expense,
+          categoryId: draft.categoryId,
+          paymentMode: _detectPaymentModeFromNarration(line),
+          merchant: _cleanMerchantFromNarration(line, draft.merchant),
+          isTransfer: AccountantEngine.looksLikeTransfer(
+            TransactionItem(
+              id: '',
+              amount: amount,
+              type: isIncome ? TransactionType.income : TransactionType.expense,
+              categoryId: draft.categoryId,
+              accountId: '',
+              note: line,
+              merchant: draft.merchant,
+              date: date,
+              paymentMode: PaymentMode.bank,
+              createdAt: date,
+            ),
+          ),
+          isDuplicateInLedger: isDup,
+          selected: !isDup,
+        ),
+      );
+    }
+
+    if (rows.isEmpty) {
+      throw Exception(
+        'Could not extract rows from this PDF (it may be scanned or password-protected). Export as Excel (.xlsx) or CSV, or use Pro Bill Scan.',
+      );
+    }
+
+    return BankStatementImportResult(
+      fileName: fileName,
+      detectedBank: bankCode == 'AUTO'
+          ? _detectBankName([textLines.take(15).toList()], fileName)
+          : bankCode,
+      rows: rows,
+    );
   }
 }
 

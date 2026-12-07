@@ -22,14 +22,16 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final SpeechToText _speech = SpeechToText();
   bool _speechAvailable = false;
   bool _isListening = false;
+  String _voiceLocaleId = 'en_IN';
 
   static const _quickPrompts = [
+    'Safe to spend today?',
+    'Monthly close',
+    'Find leaks',
     'Add 450 lunch at Swiggy via UPI',
     'Add 75000 salary income to bank',
     'Add Netflix subscription 649 monthly on credit card',
     'Fetch my last 5 UPI transactions',
-    'Where did I overspend this month?',
-    'Build my 50/30/20 salary plan',
   ];
 
   @override
@@ -93,6 +95,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     setState(() => _isListening = true);
     await _speech.listen(
       listenOptions: SpeechListenOptions(
+        localeId: _voiceLocaleId,
         listenFor: const Duration(seconds: 25),
         pauseFor: const Duration(seconds: 3),
       ),
@@ -171,6 +174,17 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           ],
         ),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Voice Language',
+            icon: const Icon(Icons.translate_rounded),
+            initialValue: _voiceLocaleId,
+            onSelected: (v) => setState(() => _voiceLocaleId = v),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'en_IN', child: Text('English (India)')),
+              PopupMenuItem(value: 'hi_IN', child: Text('हिन्दी (Hindi)')),
+              PopupMenuItem(value: 'bn_IN', child: Text('বাংলা (Bengali)')),
+            ],
+          ),
           IconButton(
             tooltip: 'AI Provider Settings',
             icon: const Icon(Icons.tune_rounded),

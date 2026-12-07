@@ -6,6 +6,7 @@ import '../../core/utils/formatters.dart';
 import '../../data/services/bank_statement_import_service.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/finance_provider.dart';
+import '../../providers/settings_provider.dart';
 
 class BankStatementImportScreen extends ConsumerStatefulWidget {
   const BankStatementImportScreen({super.key});
@@ -27,8 +28,14 @@ class _BankStatementImportScreenState
   Future<void> _pickFile() async {
     setState(() => _isParsing = true);
     try {
-      final res = await BankStatementImportService.instance
-          .pickAndParse(bankCode: _selectedBankCode);
+      final finance = ref.read(financeProvider);
+      final isPro = ref.read(settingsProvider).isPro;
+      final res = await BankStatementImportService.instance.pickAndParse(
+        bankCode: _selectedBankCode,
+        learnedRules: finance.learnedCategoryRules,
+        existingTransactions: finance.transactions,
+        allowPdf: isPro,
+      );
       if (mounted) {
         setState(() {
           _result = res;
@@ -78,6 +85,7 @@ class _BankStatementImportScreenState
             merchant: r.merchant,
             date: r.date,
             paymentMode: r.paymentMode,
+            isTransfer: r.isTransfer,
             createdAt: now,
           ),
         )
@@ -160,7 +168,9 @@ class _BankStatementImportScreenState
                       icon: const Icon(Icons.upload_file_outlined),
                       label: Text(_isParsing
                           ? 'Parsing Statement...'
-                          : 'Choose Bank Excel (.xlsx) or CSV'),
+                          : (ref.watch(settingsProvider).isPro
+                              ? 'Choose Bank Excel, CSV or PDF (Pro)'
+                              : 'Choose Bank Excel (.xlsx) or CSV')),
                     ),
                   ],
                 ),
@@ -211,8 +221,11 @@ class _BankStatementImportScreenState
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     subtitle: Text(
-                      '${Formatters.shortDate(r.date)} • ${r.paymentMode.name.toUpperCase()} • ${r.narration}',
-                      maxLines: 1,
+                      '${Formatters.shortDate(r.date)} • ${r.paymentMode.name.toUpperCase()}'
+                      '${r.isDuplicateInLedger ? ' • DUPLICATE SKIPPED' : ''}'
+                      '${r.isTransfer ? ' • TRANSFER' : ''}'
+                      ' • ${r.narration}',
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     secondary: Text(

@@ -46,6 +46,9 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   late RecurringInterval _recurring;
   String? _receiptPath;
   bool _showSmartBar = false;
+  bool _isTransfer = false;
+  String _ledgerScope = 'personal';
+  String _taxTag = '';
 
   @override
   void initState() {
@@ -65,6 +68,11 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     _date = e?.date ?? DateTime.now();
     _recurring = e?.recurringInterval ?? RecurringInterval.none;
     _receiptPath = e?.receiptPath;
+    _isTransfer = e?.isTransfer ?? false;
+    final currentScope = ref.read(settingsProvider).activeLedgerScope;
+    _ledgerScope = e?.ledgerScope ??
+        (currentScope == 'all' ? 'personal' : currentScope);
+    _taxTag = e?.taxTag ?? '';
     if (e != null) {
       _amountCtrl.text = e.amount.toStringAsFixed(0);
       _merchantCtrl.text = e.merchant;
@@ -84,7 +92,10 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   void _applySmartParse() {
     final text = _smartCtrl.text.trim();
     if (text.isEmpty) return;
-    final draft = SmartParserService.parse(text);
+    final draft = SmartParserService.parse(
+      text,
+      learnedRules: ref.read(financeProvider).learnedCategoryRules,
+    );
     setState(() {
       _type = draft.type;
       _categoryId = draft.categoryId;
@@ -260,6 +271,10 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
       recurringInterval: _recurring,
       receiptPath: _receiptPath,
       createdAt: widget.existing?.createdAt ?? DateTime.now(),
+      isTransfer: _isTransfer,
+      isBusiness: _ledgerScope == 'business',
+      taxTag: _taxTag,
+      ledgerScope: _ledgerScope,
     );
 
     await ref.read(financeProvider.notifier).addOrUpdateTransaction(item);
@@ -506,6 +521,37 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Self-Transfer / Card Bill Payment'),
+              subtitle: const Text('Excludes from monthly expense & income totals'),
+              value: _isTransfer,
+              onChanged: (v) => setState(() => _isTransfer = v),
+            ),
+            const Text('Space & Tax Tag', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: ['personal', 'family', 'business'].map((scope) {
+                return ChoiceChip(
+                  label: Text(scope.toUpperCase()),
+                  selected: _ledgerScope == scope,
+                  onSelected: (_) => setState(() => _ledgerScope = scope),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: ['', '123_80C', '80D', 'HRA', 'GST_INPUT', 'TDS'].map((tag) {
+                return ChoiceChip(
+                  label: Text(tag.isEmpty ? 'No Tax Tag' : tag),
+                  selected: _taxTag == tag,
+                  onSelected: (_) => setState(() => _taxTag = tag),
+                );
+              }).toList(),
             ),
             const SizedBox(height: 12),
             Wrap(

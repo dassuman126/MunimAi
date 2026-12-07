@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../core/utils/formatters.dart';
 import '../data/db/app_database.dart';
+import '../data/services/accountant_engine.dart';
 import '../data/services/ai_provider.dart';
 import '../data/services/security_service.dart';
 import '../data/services/smart_parser_service.dart';
@@ -107,27 +108,66 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
       if (cmd.intent == VoiceCommandIntent.addExpense ||
           cmd.intent == VoiceCommandIntent.addIncome ||
           cmd.intent == VoiceCommandIntent.addSubscription) {
-        reply = await _handleVoiceAdd(cmd);
+        reply = await _handleVoiceAdd(cmd, trimmed);
       } else if (cmd.intent == VoiceCommandIntent.fetchTransactions) {
         reply = _handleFetchTransactions(cmd);
       } else {
-        final apiKey =
-            await SecurityService.instance.getApiKey(settings.aiProvider);
-        final provider = AiProviderFactory.create(
-          type: settings.aiProvider,
-          apiKey: apiKey,
-          model: settings.aiModel,
+        final financeState = _ref.read(financeProvider);
+        final exactCalc = AccountantEngine.computeExactLedgerAnswer(
+          question: trimmed,
+          accounts: financeState.accounts,
+          transactions: financeState.transactions,
+          categoryMap: financeState.categoryMap,
+          budgets: financeState.currentMonthBudgets,
+          rules: financeState.recurringRules,
+          selectedMonth: financeState.selectedMonth,
         );
-        final summary = _ref.read(financeProvider).buildSummary();
-        final memory = await _db.getAiMemory();
 
-        reply = await provider.sendMessage(
-          prompt: trimmed,
-          summary: summary,
-          history: state.messages,
-          memory: memory,
-        );
-        providerLabel = provider.displayName;
+        final wantsCloud = settings.aiProvider != AiProviderType.free ||
+            settings.tier == SubscriptionTier.proHosted ||
+            settings.tier == SubscriptionTier.proProfessional;
+
+        if (exactCalc != null && !wantsCloud) {
+          reply = exactCalc;
+          providerLabel = 'MunimAI Accountant Engine';
+        } else if (wantsCloud && !settings.aiCloudConsentGiven) {
+          reply =
+              '${exactCalc != null ? '$exactCalc\n\n---\n' : ''}🔒 **Privacy Notice:** Sending summarized figures off-device to Cloud AI requires your consent. Enable **Cloud AI Consent** in **Settings** (or use Free On-Device AI with zero data leaving your phone).';
+          providerLabel = 'Privacy Guard';
+        } else if ((settings.tier == SubscriptionTier.proHosted ||
+                settings.tier == SubscriptionTier.proProfessional) &&
+            settings.aiProvider == AiProviderType.free) {
+          final summary = financeState.buildSummary();
+          final ctx = exactCalc != null
+              ? '${summary.toPromptContext()}\n\nExact Calculated Result:\n$exactCalc'
+              : summary.toPromptContext();
+          reply = await SupabaseService.instance.callHostedAiProxy(
+            prompt: trimmed,
+            summaryContext: ctx,
+          );
+          providerLabel = 'MunimAI Pro Hosted';
+        } else {
+          final apiKey =
+              await SecurityService.instance.getApiKey(settings.aiProvider);
+          final provider = AiProviderFactory.create(
+            type: settings.aiProvider,
+            apiKey: apiKey,
+            model: settings.aiModel,
+          );
+          final summary = financeState.buildSummary();
+          final memory = await _db.getAiMemory();
+          final promptWithExact = exactCalc != null
+              ? '$trimmed\n\n[Use these verified calculations without changing numbers:\n$exactCalc]'
+              : trimmed;
+
+          reply = await provider.sendMessage(
+            prompt: promptWithExact,
+            summary: summary,
+            history: state.messages,
+            memory: memory,
+          );
+          providerLabel = provider.displayName;
+        }
       }
 
       if (!settings.isPro) {
@@ -177,10 +217,17 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
     }
   }
 
-  Future<String> _handleVoiceAdd(ParsedVoiceCommand cmd) async {
-    final draft = cmd.draft!;
-    final financeNotifier = _ref.read(financeProvider.notifier);
+  Future<String> _handleVoiceAdd(ParsedVoiceCommand cmd, String rawText) async {
     final financeState = _ref.read(financeProvider);
+    final reparsed = SmartParserService.parse(
+      rawText,
+      learnedRules: financeState.learnedCategoryRules,
+    );
+    final draft = cmd.draft!;
+    final effectiveCategory = reparsed.categoryId != 'cat_other'
+        ? reparsed.categoryId
+        : draft.categoryId;
+    final financeNotifier = _ref.read(financeProvider.notifier);
     final accountId = financeNotifier.findAccountIdForMode(draft.paymentMode);
     final now = DateTime.now();
 
@@ -188,7 +235,7 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
       id: 'tx_${_uuid.v4()}',
       amount: draft.amount!,
       type: draft.type,
-      categoryId: draft.categoryId,
+      categoryId: effectiveCategory,
       accountId: accountId,
       note: draft.note,
       merchant: draft.merchant,
@@ -201,7 +248,7 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
     await financeNotifier.addOrUpdateTransaction(tx);
 
     final catName =
-        financeState.categoryMap[draft.categoryId]?.name ?? 'General';
+        financeState.categoryMap[tx.categoryId]?.name ?? 'General';
     final accName = financeState.accountMap[accountId]?.name ?? 'Account';
     final kindLabel = cmd.intent == VoiceCommandIntent.addSubscription
         ? 'Subscription (${draft.recurringInterval.name})'

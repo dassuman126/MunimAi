@@ -1,7 +1,7 @@
 # MunimAI — Full Project Architecture & Roadmap (`PROJECT_PLAN.md`)
 
-> **Version:** 1.0.0+1  
-> **Last Updated:** 2026-12-04  
+> **Version:** 2.0.0+1  
+> **Last Updated:** 2026-12-07  
 > **Mobile Repo:** `https://github.com/dassuman126/MunimAi.git` (`main`)  
 > **Admin Repo:** `https://github.com/dassuman126/MunimAdmin.git` (`main`)  
 > **Live Admin Console:** `https://munim-admin.vercel.app`  
@@ -18,8 +18,10 @@
   - All transactions, bank/UPI/cash/credit-card balances, budgets, savings goals, recurring subscriptions, receipts, and AI chat history stay **100% local** in SQLite (`munim_ai.db`).
   - **Pro** users can optionally back up and restore their full JSON ledger directly to their own **Google Drive `appDataFolder`** (tied to their Gmail account).
 - **Supabase Cloud Metadata Only (Zero Financial Records):**
-  - Supabase stores **only** `user_profiles`, `app_config`, `admin_settings`, `admin_notifications`, and `support_tickets`.
+  - Supabase stores **only** `user_profiles`, `app_config`, `admin_notifications`, `support_tickets`, and `admin_audit_logs`.
   - No transaction amounts, merchants, notes, account balances, or bank statement rows are ever uploaded to Supabase or Vercel.
+  - Strict RLS policies + trigger (`protect_user_profile_admin_fields`) prevent users from altering their own `plan`, `is_blocked`, or `status`, and block `anon` reads/writes across user tables and audit logs.
+  - Client-side Google Drive `appDataFolder` and local backups are encrypted with AES-256-GCM + PBKDF2-HMAC-SHA256 (`100,000` iterations) via `BackupCryptoService`.
 
 ```
 ┌─────────────────────────────────────────┐
@@ -74,54 +76,65 @@
 ### Flutter Mobile App (`lib/`)
 | Path | Responsibility |
 | --- | --- |
-| `lib/main.dart` | App entry, GoRouter routes (`/`, `/auth`, `/accounts`, `/bank-import`, `/notifications`, `/analytics`, `/settings`), onboarding/auth/lock/block gating |
+| `lib/main.dart` | App entry, animated `SplashScreen` gate, GoRouter routes (`/`, `/auth`, `/accounts`, `/bank-import`, `/notifications`, `/accountant-hub`, `/wealth-tax`, `/tour`, `/analytics`, `/settings`) |
+| `lib/core/widgets/munim_logo.dart` | Custom `MunimLogoPainter` & `MunimLogo` monogram with animated teal M stroke & gold spark |
 | `lib/core/theme/app_theme.dart` | Material 3 Light & Dark themes, `AppColors`, `FinanceColors`, `AiInsightCard` |
 | `lib/core/l10n/app_strings.dart` | English (`en`), Hindi (`hi`), Bengali (`bn`) localized UI strings |
 | `lib/core/utils/formatters.dart` | INR formatting, compact currency, date/month keys |
-| `lib/domain/models/finance_models.dart` | `AccountItem`, `CategoryItem`, `TransactionItem`, `BudgetItem`, `GoalItem`, `RecurringRule`, `AiChatMessage`, `UserProfile`, `AdminNotificationItem` |
-| `lib/data/db/app_database.dart` | SQLite schema v2, CRUD, demo seeding, `exportBackupPayload()`, `restoreBackupPayload()` |
-| `lib/data/services/smart_parser_service.dart` | SMS/text parser, `parseVoiceOrCommand()` (expense/income/subscription/fetch), `parseReceiptText()` |
-| `lib/data/services/ai_provider.dart` | Offline `FreeProvider` + Gemini, Claude, OpenAI, OpenRouter adapters |
+| `lib/domain/models/finance_models.dart` | `AccountItem`, `CategoryItem`, `TransactionItem` (transfers, business, taxTag, ledgerScope), `BudgetItem`, `GoalItem`, `RecurringRule`, `AiChatMessage`, `UserProfile`, `AdminNotificationItem` |
+| `lib/domain/models/advanced_models.dart` | `WealthItem`, `DebtItem`, `InvoiceItem`, `AssetItem` |
+| `lib/data/db/app_database.dart` | SQLite schema v3 (`transactions` extended columns, `merchant_category_rules`, `wealth_items`, `debt_items`, `pro_invoices`, `asset_items`), CRUD, demo seeding, v3 backup payload export/restore |
+| `lib/data/services/accountant_engine.dart` | Deterministic math engine: transfer/duplicate reconciliation, Safe-to-Spend Today, 30-day Cash Flow Forecast, Bill Calendar, Monthly Close + 3 actions, Leak Finder, Debt Avalanche vs Snowball, Newton-Raphson XIRR, FY 2025-26/2026-27 Section 123 Tax Comparator, Advance Tax Q1–Q4, Business P&L/44AD/44ADA/GST/TDS-26AS analyzer, Form 16/AIS/26AS parser |
+| `lib/data/services/backup_crypto_service.dart` | Client-side AES-256-GCM + PBKDF2-HMAC-SHA256 encrypted backup envelope (`munim_aes256_gcm_v1`) |
+| `lib/data/services/smart_parser_service.dart` | Text/voice parser (English, Hindi/Hinglish, Bengali keywords, `learnedRules` overrides), `parseVoiceOrCommand()`, `parseReceiptText()` |
+| `lib/data/services/ai_provider.dart` | Offline `FreeProvider` + BYOK (`GeminiProvider`, `ClaudeProvider`, `OpenAiProvider`, `OpenRouterProvider`) adapters |
 | `lib/data/services/bill_ocr_service.dart` | ML Kit text recognition for Pro bill scanning |
-| `lib/data/services/sms_import_service.dart` | Play-Protect-safe batch SMS paste/clipboard parser (no `READ_SMS` permission) |
-| `lib/data/services/bank_statement_import_service.dart` | `.xlsx` & `.csv` parser for all 12 Indian Nationalized Banks + private banks |
-| `lib/data/services/google_drive_backup_service.dart` | Google Sign-In (`v7.2.0` API), Google Drive `appDataFolder` upload/restore, local JSON export/import |
-| `lib/data/services/supabase_service.dart` | Privacy-safe REST/Auth sync for profiles, plans, block status, usage counts, notifications, support tickets |
-| `lib/data/services/export_report_service.dart` | Monthly AI PDF report & CSV ledger export |
+| `lib/data/services/sms_import_service.dart` | Play-Protect-safe batch SMS paste/clipboard parser (**no `READ_SMS` permission**) |
+| `lib/data/services/bank_statement_import_service.dart` | `.xlsx`, `.csv`, and PDF text-stream bank statement parser with duplicate & transfer flags |
+| `lib/data/services/google_drive_backup_service.dart` | Google Sign-In (`v7.2.0`), AES-256-GCM encrypted Google Drive `appDataFolder` backup (`munim_ai_backup_enc.json`), local encrypted JSON export/import |
+| `lib/data/services/supabase_service.dart` | Privacy-safe REST/Auth sync for profiles, plans (`pro_byok`, `pro_hosted`, `pro_professional`), usage caps, Hosted AI proxy (`/api/ai/chat`), notifications, support tickets |
+| `lib/data/services/export_report_service.dart` | Monthly AI PDF report, CSV ledger export, and Pro Professional CA Year-End & ITR Audit Pack PDF |
 | `lib/data/services/notification_service.dart` | Local budget threshold & admin announcement push notifications |
 | `lib/data/services/security_service.dart` | Encrypted API key & PIN storage, biometric auth |
-| `lib/providers/*.dart` | `financeProvider`, `settingsProvider`, `aiChatProvider`, `authProvider` |
+| `lib/providers/*.dart` | `financeProvider`, `settingsProvider` (cloud AI consent, active ledger scope), `aiChatProvider` (exact ledger answers before AI + consent gate), `authProvider` |
+| `lib/features/planner/accountant_hub_screen.dart` | Safe-to-Spend Today, 30-Day Cash Flow Forecast, Upcoming Bills, Monthly Close + 3 Actions, Leak Finder, Reconciliation |
+| `lib/features/tools/wealth_debt_tax_screen.dart` | Wealth (FD/PPF/MF/Stocks + XIRR), Debt Payoff Planner, ITR Prep (Form 16/AIS/26AS import, FY25 80C / FY26 Sec 123, mismatch check), Pro Business (Invoices/status/WhatsApp, 26AS TDS match, Advance Tax Q1–Q4, 44AD/44ADA P&L, GST GSTR-1/3B + threshold alert, Assets WDV, CA Pack PDF) |
 | `lib/features/accounts/accounts_screen.dart` | Add/edit/delete Bank, UPI, Cash & Credit Card balances and credit limits |
 | `lib/features/auth/auth_screen.dart` | Login (Gmail or Username/Email + Password), Registration, Guest Demo mode |
-| `lib/features/ai_chat/ai_chat_screen.dart` | Voice microphone input, live transcript, quick command chips, daily cap status |
-| `lib/features/import/bank_statement_import_screen.dart` | Bank selector, Excel/CSV upload, row preview & bulk import |
+| `lib/features/ai_chat/ai_chat_screen.dart` | Voice microphone input (`en_IN`/`hi_IN`/`bn_IN`), Cloud AI consent prompt, quick command chips, daily cap status |
+| `lib/features/import/bank_statement_import_screen.dart` | Bank selector, Excel/CSV/PDF upload, duplicate & transfer review before import |
 | `lib/features/import/sms_import_sheet.dart` | Pro batch SMS clipboard/paste parser sheet |
 | `lib/features/notifications/notifications_screen.dart` | In-app admin broadcast inbox |
-| `lib/features/dashboard/dashboard_screen.dart` | Net worth hero, accounts strip, quick smart actions, pie chart, anomaly radar |
-| `lib/features/transactions/*.dart` | Transaction list, filters, add/edit sheet with Pro Bill OCR & smart parse |
-| `lib/features/budgets/`, `goals/`, `analytics/`, `settings/`, `onboarding/`, `security/` | Budgets, goals, 6-month trend/heatmap analytics, backup/settings, lock screen |
+| `lib/features/dashboard/dashboard_screen.dart` | Safe-to-Spend & Accountant Hub cards, Net Worth hero, Personal/Family/Business scope switcher, accounts strip, pie chart, anomaly radar |
+| `lib/features/transactions/*.dart` | Transaction list, filters, add/edit sheet with Transfer/Business/Tax tags & Pro Bill OCR |
+| `lib/features/budgets/`, `goals/`, `analytics/`, `settings/`, `onboarding/`, `security/` | Budgets, goals, 6-month trend/heatmap analytics, Pro benefits sheet & AES-256 backup/restore, `SplashScreen`, `AppTourScreen`, lock screen |
 
 ### Admin Dashboard (`admin_dashboard/`)
 | Path | Responsibility |
 | --- | --- |
-| `supabase/schema.sql` | Supabase DDL + RLS + Data API `GRANT`s for `user_profiles`, `app_config`, `admin_settings`, `admin_notifications`, `support_tickets` |
-| `src/lib/supabase.ts` | Typed Supabase client, sample fallback data, SHA-256 helper |
+| `supabase/schema.sql` | Supabase DDL + hardened RLS (`is_admin()` JWT `app_metadata.role` check, profile edit protection trigger) + `admin_audit_logs` + `admin_module_credentials` |
+| `src/lib/admin-session.ts` | AES-256-GCM HTTP-only signed session cookie (`munim_admin_session`) + server secret encryption helpers |
+| `src/lib/supabase.ts` | Shared types & module credential interfaces |
+| `src/app/api/admin/*` | Server-side admin API routes (`login`, `session`, `dashboard`, `users`, `modules`, `notifications`, `tickets`, `config`, `password`) using authenticated admin JWT + audit logging |
+| `src/app/api/ai/chat/route.ts` | Hosted AI Proxy verifying Supabase user JWT, `is_blocked == false`, and `pro_hosted`/`pro_professional` plan before forwarding aggregated summaries |
 | `src/components/Charts.tsx` | SVG Weekly Signups/Upgrades chart, Plan Donut chart, AI Engine breakdown bars |
-| `src/components/AdminConsole.tsx` | Admin auth gate, Overview KPIs, Users (block/unblock/plan/reset cap), Subscriptions, AI Usage config, Notifications composer, Support tickets, Settings (change admin password) |
+| `src/components/AdminConsole.tsx` | Admin auth gate (HTTP-only session), Overview KPIs, Users, Subscriptions, AI Usage, **Master Modules Credential Vault** (add/toggle/encrypt any module credentials), Notifications, Support, Audit Logs, Settings |
 
 ---
 
-## 4. Implemented Features (v1.0)
+## 4. Implemented Features (v1.0 + v2.0 Security, Pro & Master Admin Upgrade)
 
-- [x] **Multi-Account Balances:** Bank, UPI, Cash, Credit Card (with credit limit & utilization bar)
-- [x] **Voice AI Commands:** Add expenses, income, recurring subscriptions, and fetch/filter transactions via speech-to-text
-- [x] **Daily Usage Limits:** Free tier cap (default `10/day`, remotely configurable from Admin Console); unlimited for Pro
-- [x] **Pro Bill Scanner (OCR):** On-device ML Kit text extraction from camera/gallery receipts
-- [x] **Pro SMS Batch Import:** Play-Protect-clean clipboard/paste parser (removed `READ_SMS` to avoid sideload blocks)
-- [x] **Nationalized Bank Excel/CSV Import:** Auto-detect & dedicated support for SBI, PNB, Bank of Baroda, Canara Bank, Union Bank, Bank of India, Indian Bank, Central Bank, IOB, UCO Bank, Bank of Maharashtra, Punjab & Sind Bank, plus HDFC, ICICI, Axis, Kotak
-- [x] **Auth & Registration:** Gmail / Google Sign-In, Username or Email + Password login, Registration, Demo mode
-- [x] **Pro Backup & Restore:** Google Drive (`appDataFolder`) backup/restore + portable JSON export/import
-- [x] **Admin Console (Vercel + Supabase):** Overview analytics, user & subscription blocking, plan management, push/in-app notifications, support ticket resolution, admin password change
+- [x] **Multi-Account Balances & Spaces:** Bank, UPI, Cash, Credit Card + live All / Personal / Family Ledger / Business space filter
+- [x] **Splash, Brand Monogram & Interactive App Tour:** Animated `SplashScreen`, custom `MunimLogo`, 5-step `AppTourScreen` (`/tour`), and explicit Pro/Professional feature breakdown sheet in Settings
+- [x] **Voice AI Commands:** Multilingual (`en_IN`, `hi_IN`, `bn_IN`) expense, income, recurring subscriptions & fetch queries + learned merchant auto-rules
+- [x] **Daily Usage Limits & Cloud AI Consent:** Free tier cap (remotely configurable from Admin Console); explicit Cloud AI privacy consent before external calls; Hosted AI proxy (`/api/ai/chat`)
+- [x] **Accountant Engine & Forecasting (`/accountant-hub`):** Transfer & duplicate reconciliation, Safe-to-Spend Today, 30-day Cash Flow Forecast & shortfall alerts, Upcoming Bills Calendar, Monthly Close + 3 Next Actions, Leak Finder
+- [x] **Wealth, Debt & ITR Stage 1 (`/wealth-tax`):** FD/RD/PPF/EPF/MF/Stocks + Newton-Raphson XIRR, Avalanche vs Snowball Debt Planner, Local Form 16/AIS/26AS import, Indian ITR Tax Comparator (FY 2025-26 `80C` & FY 2026-27 `Section 123` + AIS/Form 26AS mismatch check, suggested ITR form & portal/CA summary)
+- [x] **Pro Professional Business Suite (`/wealth-tax` Tab 3):** GST/TDS Invoicing + payment status toggles (`unpaid`/`paid`/`overdue`) & WhatsApp reminders, Form 26AS TDS matching, Sec 208 Advance Tax Q1–Q4 + notification reminders, Income/Expense Book & P&L vs Sec 44AD/44ADA, GST threshold alert (₹20L) & GSTR-1/3B summary, Claimable & Missing-Receipt audit flags, Asset WDV Depreciation, 30-day Business Cashflow Forecast, and One-Tap CA Year-End Pack PDF
+- [x] **AES-256-GCM Encrypted Backups:** PBKDF2-HMAC-SHA256 (100k iterations) encrypted Google Drive `appDataFolder` & local JSON backups
+- [x] **Pro Bill Scanner (OCR) & Batch SMS Paste:** On-device ML Kit OCR + Play-Protect-clean SMS clipboard parser (**strictly without `READ_SMS`**)
+- [x] **Nationalized Bank Excel, CSV & PDF Import:** Auto-detect & dedicated support for all 12 Indian Nationalized Banks + private banks, plus PDF text stream extraction and duplicate/transfer warnings
+- [x] **Hardened Admin & Master Modules Vault (Vercel + Supabase):** Server-side `/api/admin/*` routes with HTTP-only AES-GCM session cookies, strict RLS (`is_admin()`), `admin_audit_logs`, plan management (`pro_professional`), and **Master Modules Credential Vault** (`/api/admin/modules`) supporting any custom module credentials with zero user financial data stored on servers
 
 ---
 
@@ -205,4 +218,4 @@ git push origin main
 ### Key Credentials & Files to Keep Safe (Gitignored)
 - `android/key.properties` and `android/app/munim-release.jks` — **Back up securely offline!** Losing the keystore prevents updating the app on Google Play under the same package ID (`com.munimai.app.munim_ai`).
 - `admin_dashboard/.env.local` — Local Supabase environment variables.
-- Default Admin Console credentials (`admin@munimai.app` / `Admin@1234`) — Update immediately via **Settings → Change Admin Password** on `https://munim-admin.vercel.app`.
+- Default Admin Console email (`admin@munimai.app`) — Update password anytime via **Settings → Change Admin Password** on `https://munim-admin.vercel.app` (never hardcode passwords in documentation).

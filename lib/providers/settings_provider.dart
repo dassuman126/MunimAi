@@ -18,6 +18,9 @@ class SettingsState {
   final int dailyAiCount;
   final String dailyAiDate;
   final int freeDailyLimit;
+  final bool aiCloudConsentGiven;
+  final String activeLedgerScope; // 'all' | 'personal' | 'family' | 'business'
+  final Map<String, bool> enabledModules;
   final bool isUnlocked;
 
   const SettingsState({
@@ -34,10 +37,17 @@ class SettingsState {
     this.dailyAiCount = 0,
     this.dailyAiDate = '',
     this.freeDailyLimit = 10,
+    this.aiCloudConsentGiven = false,
+    this.activeLedgerScope = 'all',
+    this.enabledModules = const {},
     this.isUnlocked = true,
   });
 
+  bool isModuleEnabled(String key, {bool fallback = true}) =>
+      enabledModules[key] ?? fallback;
+
   bool get isPro => tier != SubscriptionTier.free;
+  bool get isProProfessional => tier == SubscriptionTier.proProfessional;
 
   int get remainingFreeMessages {
     if (isPro) return 9999;
@@ -65,6 +75,9 @@ class SettingsState {
     int? dailyAiCount,
     String? dailyAiDate,
     int? freeDailyLimit,
+    bool? aiCloudConsentGiven,
+    String? activeLedgerScope,
+    Map<String, bool>? enabledModules,
     bool? isUnlocked,
   }) =>
       SettingsState(
@@ -81,6 +94,9 @@ class SettingsState {
         dailyAiCount: dailyAiCount ?? this.dailyAiCount,
         dailyAiDate: dailyAiDate ?? this.dailyAiDate,
         freeDailyLimit: freeDailyLimit ?? this.freeDailyLimit,
+        aiCloudConsentGiven: aiCloudConsentGiven ?? this.aiCloudConsentGiven,
+        activeLedgerScope: activeLedgerScope ?? this.activeLedgerScope,
+        enabledModules: enabledModules ?? this.enabledModules,
         isUnlocked: isUnlocked ?? this.isUnlocked,
       );
 }
@@ -105,6 +121,8 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     final aiCount = prefs.getInt('daily_ai_count') ?? 0;
     final aiDate = prefs.getString('daily_ai_date') ?? '';
     final dailyLimit = prefs.getInt('free_daily_limit') ?? 10;
+    final aiConsent = prefs.getBool('ai_cloud_consent') ?? false;
+    final scope = prefs.getString('active_ledger_scope') ?? 'all';
 
     state = SettingsState(
       themeMode: ThemeMode.values[themeIndex.clamp(0, 2)],
@@ -126,6 +144,8 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
       dailyAiCount: aiCount,
       dailyAiDate: aiDate,
       freeDailyLimit: dailyLimit,
+      aiCloudConsentGiven: aiConsent,
+      activeLedgerScope: scope,
       isUnlocked: !lock,
     );
   }
@@ -200,6 +220,22 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     state = state.copyWith(freeDailyLimit: clamped);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('free_daily_limit', clamped);
+  }
+
+  Future<void> setAiCloudConsent(bool given) async {
+    state = state.copyWith(aiCloudConsentGiven: given);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('ai_cloud_consent', given);
+  }
+
+  Future<void> setActiveLedgerScope(String scope) async {
+    state = state.copyWith(activeLedgerScope: scope);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('active_ledger_scope', scope);
+  }
+
+  void setEnabledModules(Map<String, bool> modules) {
+    state = state.copyWith(enabledModules: modules);
   }
 }
 

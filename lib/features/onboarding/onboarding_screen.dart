@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../providers/finance_provider.dart';
 import '../../providers/settings_provider.dart';
+import 'app_tour_screen.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -45,15 +47,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          gradient: AppColors.aiGradient,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.auto_awesome, color: Colors.white, size: 20),
-                      ),
+                      const MunimLogo(size: 36),
                       const SizedBox(width: 10),
                       Text(
                         'MunimAI',
@@ -63,9 +57,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       ),
                     ],
                   ),
-                  TextButton(
-                    onPressed: _finish,
-                    child: const Text('Skip'),
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const AppTourScreen()),
+                        ),
+                        child: const Text('App Tour'),
+                      ),
+                      TextButton(
+                        onPressed: _finish,
+                        child: const Text('Skip'),
+                      ),
+                    ],
                   ),
                 ],
               ),

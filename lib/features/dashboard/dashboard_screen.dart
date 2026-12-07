@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/finance_provider.dart';
@@ -34,6 +35,8 @@ class DashboardScreen extends ConsumerWidget {
     }
 
     final savings = finance.monthIncome - finance.monthExpense;
+    final safe = finance.safeToSpend;
+    final forecast = finance.cashFlowForecast;
     final catMap = finance.categoryMap;
     final catSpendEntries = finance.monthCategorySpend.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -42,19 +45,11 @@ class DashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                gradient: AppColors.aiGradient,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(Icons.auto_awesome, color: Colors.white, size: 17),
-            ),
-            const SizedBox(width: 10),
-            const Text('MunimAI'),
+            MunimLogo(size: 30),
+            SizedBox(width: 10),
+            Text('MunimAI'),
           ],
         ),
         actions: [
@@ -130,6 +125,30 @@ class DashboardScreen extends ConsumerWidget {
               ],
             ),
 
+            // Ledger Space Switcher (All / Personal / Family / Business)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final s in [
+                    ('all', 'All Spaces'),
+                    ('personal', 'Personal'),
+                    ('family', 'Family Ledger'),
+                    ('business', 'Business'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8, bottom: 8),
+                      child: ChoiceChip(
+                        label: Text(s.$2),
+                        selected: finance.activeScope == s.$1,
+                        onSelected: (_) =>
+                            ref.read(financeProvider.notifier).setLedgerScope(s.$1),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
             // Net worth & Monthly hero card
             Card(
               child: Padding(
@@ -168,6 +187,54 @@ class DashboardScreen extends ConsumerWidget {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    InkWell(
+                      onTap: () => context.push('/accountant-hub'),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Safe to Spend Today',
+                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                ),
+                                Text(
+                                  '${Formatters.currency(safe.safePerDay)}/day (${safe.daysRemaining}d left)',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Row(
+                              children: [
+                                Text('Forecast & Bills', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                SizedBox(width: 4),
+                                Icon(Icons.arrow_forward_ios, size: 12),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (forecast.warnings.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '⚠️ ${forecast.warnings.first}',
+                        style: TextStyle(fontSize: 12, color: fColors.warning, fontWeight: FontWeight.w600),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -293,6 +360,18 @@ class DashboardScreen extends ConsumerWidget {
               child: Row(
                 children: [
                   ActionChip(
+                    avatar: const Icon(Icons.account_balance_outlined, size: 17, color: AppColors.primary),
+                    label: const Text('Accountant Hub'),
+                    onPressed: () => context.push('/accountant-hub'),
+                  ),
+                  const SizedBox(width: 8),
+                  ActionChip(
+                    avatar: const Icon(Icons.calculate_outlined, size: 17, color: AppColors.secondary),
+                    label: const Text('Wealth, Debt & Tax'),
+                    onPressed: () => context.push('/wealth-tax'),
+                  ),
+                  const SizedBox(width: 8),
+                  ActionChip(
                     avatar: const Icon(Icons.mic_rounded, size: 17, color: AppColors.secondary),
                     label: const Text('Voice AI'),
                     onPressed: onOpenAiTab,
@@ -300,13 +379,13 @@ class DashboardScreen extends ConsumerWidget {
                   const SizedBox(width: 8),
                   ActionChip(
                     avatar: const Icon(Icons.table_view_outlined, size: 17, color: AppColors.primary),
-                    label: const Text('Bank Excel / CSV'),
+                    label: const Text('Bank Excel / PDF'),
                     onPressed: () => context.push('/bank-import'),
                   ),
                   const SizedBox(width: 8),
                   ActionChip(
                     avatar: const Icon(Icons.sms_outlined, size: 17, color: AppColors.secondary),
-                    label: const Text('Pro: SMS Scan'),
+                    label: const Text('Pro: SMS Paste'),
                     onPressed: () => showSmsImportSheet(context),
                   ),
                   const SizedBox(width: 8),
@@ -314,6 +393,12 @@ class DashboardScreen extends ConsumerWidget {
                     avatar: const Icon(Icons.document_scanner_outlined, size: 17, color: AppColors.primary),
                     label: const Text('Pro: Scan Bill'),
                     onPressed: () => showAddTransactionSheet(context),
+                  ),
+                  const SizedBox(width: 8),
+                  ActionChip(
+                    avatar: const Icon(Icons.explore_outlined, size: 17, color: AppColors.secondary),
+                    label: const Text('App Tour'),
+                    onPressed: () => context.push('/tour'),
                   ),
                 ],
               ),
