@@ -99,3 +99,43 @@ class MunimLogo extends StatelessWidget {
     );
   }
 }
+
+/// Consistent AppBar title with the MunimAI logo mark.
+class MunimBrandTitle extends StatelessWidget {
+  const MunimBrandTitle({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.logoSize = 28,
+  });
+
+  final String title;
+  final String? subtitle;
+  final double logoSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MunimLogo(size: logoSize),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(title, overflow: TextOverflow.ellipsis),
+              if (subtitle != null)
+                Text(
+                  subtitle!,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

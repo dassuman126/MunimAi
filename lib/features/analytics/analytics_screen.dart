@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../data/services/export_report_service.dart';
 import '../../providers/finance_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -28,7 +29,7 @@ class AnalyticsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(strings.analytics),
+        title: MunimBrandTitle(title: strings.analytics),
         actions: [
           IconButton(
             tooltip: 'Export Monthly PDF Report',

@@ -82,6 +82,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   _Slide(
                     icon: Icons.account_balance_wallet_rounded,
                     color: AppColors.primary,
+                    useLogo: true,
                     title: 'Your Offline-First Expense Ledger',
                     subtitle:
                         'Track cash, bank, UPI, and credit cards in seconds. Parse bank SMS alerts or attach receipts — your data stays privately on your device.',
@@ -216,12 +217,14 @@ class _Slide extends StatelessWidget {
   final Color color;
   final String title;
   final String subtitle;
+  final bool useLogo;
 
   const _Slide({
     required this.icon,
     required this.color,
     required this.title,
     required this.subtitle,
+    this.useLogo = false,
   });
 
   @override
@@ -232,15 +235,18 @@ class _Slide extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 108,
-            height: 108,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(32),
+          if (useLogo)
+            const MunimLogo(size: 108)
+          else
+            Container(
+              width: 108,
+              height: 108,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(32),
+              ),
+              child: Icon(icon, size: 52, color: color),
             ),
-            child: Icon(icon, size: 52, color: color),
-          ),
           const SizedBox(height: 32),
           Text(
             title,

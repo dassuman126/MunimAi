@@ -22,6 +22,8 @@ class SettingsState {
   final String activeLedgerScope; // 'all' | 'personal' | 'family' | 'business'
   final Map<String, bool> enabledModules;
   final bool isUnlocked;
+  final bool tourCompleted;
+  final int tourStepIndex;
 
   const SettingsState({
     this.themeMode = ThemeMode.system,
@@ -29,7 +31,7 @@ class SettingsState {
     this.onboardingDone = false,
     this.tier = SubscriptionTier.free,
     this.aiProvider = AiProviderType.free,
-    this.aiModel = 'gemini-2.5-flash',
+    this.aiModel = 'munim-ondevice-v1',
     this.appLockEnabled = false,
     this.biometricEnabled = false,
     this.budgetAlertsEnabled = true,
@@ -41,6 +43,8 @@ class SettingsState {
     this.activeLedgerScope = 'all',
     this.enabledModules = const {},
     this.isUnlocked = true,
+    this.tourCompleted = false,
+    this.tourStepIndex = 0,
   });
 
   bool isModuleEnabled(String key, {bool fallback = true}) =>
@@ -79,6 +83,8 @@ class SettingsState {
     String? activeLedgerScope,
     Map<String, bool>? enabledModules,
     bool? isUnlocked,
+    bool? tourCompleted,
+    int? tourStepIndex,
   }) =>
       SettingsState(
         themeMode: themeMode ?? this.themeMode,
@@ -98,6 +104,8 @@ class SettingsState {
         activeLedgerScope: activeLedgerScope ?? this.activeLedgerScope,
         enabledModules: enabledModules ?? this.enabledModules,
         isUnlocked: isUnlocked ?? this.isUnlocked,
+        tourCompleted: tourCompleted ?? this.tourCompleted,
+        tourStepIndex: tourStepIndex ?? this.tourStepIndex,
       );
 }
 
@@ -123,6 +131,8 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     final dailyLimit = prefs.getInt('free_daily_limit') ?? 10;
     final aiConsent = prefs.getBool('ai_cloud_consent') ?? false;
     final scope = prefs.getString('active_ledger_scope') ?? 'all';
+    final tourDone = prefs.getBool('tour_completed') ?? false;
+    final tourIdx = prefs.getInt('tour_step_index') ?? 0;
 
     state = SettingsState(
       themeMode: ThemeMode.values[themeIndex.clamp(0, 2)],
@@ -147,6 +157,8 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
       aiCloudConsentGiven: aiConsent,
       activeLedgerScope: scope,
       isUnlocked: !lock,
+      tourCompleted: tourDone,
+      tourStepIndex: tourIdx,
     );
   }
 
@@ -236,6 +248,16 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
 
   void setEnabledModules(Map<String, bool> modules) {
     state = state.copyWith(enabledModules: modules);
+  }
+
+  Future<void> setTourProgress({int? stepIndex, bool? completed}) async {
+    state = state.copyWith(
+      tourStepIndex: stepIndex ?? state.tourStepIndex,
+      tourCompleted: completed ?? state.tourCompleted,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    if (stepIndex != null) await prefs.setInt('tour_step_index', stepIndex);
+    if (completed != null) await prefs.setBool('tour_completed', completed);
   }
 }
 

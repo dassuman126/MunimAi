@@ -1,8 +1,13 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:munim_ai/core/theme/app_theme.dart';
+import 'package:munim_ai/core/tour/tour_controller.dart';
+import 'package:munim_ai/core/tour/tour_finger_pointer.dart';
+import 'package:munim_ai/core/widgets/munim_form.dart';
 import 'package:munim_ai/core/widgets/munim_logo.dart';
+import 'package:munim_ai/core/widgets/munim_robot.dart';
 import 'package:munim_ai/data/services/accountant_engine.dart';
 import 'package:munim_ai/data/services/ai_provider.dart';
 import 'package:munim_ai/data/services/backup_crypto_service.dart';
@@ -12,6 +17,25 @@ import 'package:munim_ai/domain/models/advanced_models.dart';
 import 'package:munim_ai/domain/models/finance_models.dart';
 import 'package:munim_ai/features/onboarding/app_tour_screen.dart';
 import 'package:munim_ai/features/onboarding/splash_screen.dart';
+import 'package:munim_ai/providers/finance_provider.dart';
+import 'package:munim_ai/providers/settings_provider.dart';
+
+class _TestFinanceNotifier extends StateNotifier<FinanceState>
+    implements FinanceNotifier {
+  _TestFinanceNotifier()
+      : super(FinanceState(isLoading: false, selectedMonth: DateTime(2026, 12, 1)));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _TestSettingsNotifier extends StateNotifier<SettingsState>
+    implements SettingsNotifier {
+  _TestSettingsNotifier() : super(const SettingsState());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 void main() {
   test('SmartParserService parses UPI debit SMS accurately', () {
@@ -476,10 +500,128 @@ Txn Date,Value Date,Description,Ref No,Debit,Credit,Balance
     await tester.pump(const Duration(milliseconds: 3000));
     expect(finished, isTrue);
 
-    await tester.pumpWidget(const MaterialApp(home: AppTourScreen()));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          financeProvider.overrideWith((_) => _TestFinanceNotifier()),
+          settingsProvider.overrideWith((_) => _TestSettingsNotifier()),
+        ],
+        child: const MaterialApp(home: AppTourScreen()),
+      ),
+    );
     expect(find.text('MunimAI App Tour'), findsOneWidget);
-    expect(find.textContaining('Personal, Family & Business Spaces'), findsOneWidget);
+    expect(find.textContaining('Personal, Family & Business'), findsAtLeastNWidgets(1));
+    expect(find.byType(TourFingerPointer), findsOneWidget);
+    expect(munimLiveTourSteps.length, greaterThanOrEqualTo(15));
+
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: MunimLogo(size: 64))));
     expect(find.byType(MunimLogo), findsOneWidget);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: MunimRobot(size: 100, mood: RobotMood.idle),
+        ),
+      ),
+    );
+    expect(find.byType(MunimRobot), findsOneWidget);
+    await tester.tap(find.byType(MunimRobot));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 1600));
+  });
+
+  testWidgets('Shared MunimForm components render and handle quick amounts', (tester) async {
+    final ctrl = TextEditingController();
+    bool saved = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: MunimFormSheet(
+            title: 'Test Form',
+            body: AmountField(controller: ctrl),
+            saveBar: SaveBar(
+              label: 'Save Entry',
+              onSave: () => saved = true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('+₹500'));
+    await tester.pump();
+    expect(ctrl.text, '500');
+    await tester.tap(find.text('Save Entry'));
+    await tester.pump();
+    expect(saved, isTrue);
+    ctrl.dispose();
+  });
+
+  test('SmartParserService parseVoiceOrCommand safely handles missing amount', () {
+    final res = SmartParserService.parseVoiceOrCommand('add coffee expense');
+    expect(res.intent, VoiceCommandIntent.chat);
+    expect(res.draft?.amount, isNull);
+  });
+
+  test('FinanceState.accountBalance credits transfer destination account', () {
+    const bank = AccountItem(
+      id: 'acc_bank',
+      name: 'Bank',
+      kind: 'Bank',
+      initialBalance: 10000,
+      colorValue: 0xFF000000,
+      iconName: 'bank',
+    );
+    const card = AccountItem(
+      id: 'acc_card',
+      name: 'Credit Card',
+      kind: 'Credit Card',
+      initialBalance: -3000,
+      colorValue: 0xFF000000,
+      iconName: 'card',
+    );
+    final now = DateTime(2026, 12, 8);
+    final state = FinanceState(
+      isLoading: false,
+      selectedMonth: DateTime(2026, 12, 1),
+      accounts: const [bank, card],
+      transactions: [
+        TransactionItem(
+          id: 't1',
+          amount: 2000,
+          type: TransactionType.expense,
+          categoryId: 'cat_other',
+          accountId: 'acc_bank',
+          note: 'Card payment',
+          merchant: 'Self Transfer',
+          date: now,
+          paymentMode: PaymentMode.bank,
+          createdAt: now,
+          isTransfer: true,
+          transferAccountId: 'acc_card',
+        ),
+      ],
+    );
+    expect(state.accountBalance(bank), 8000);
+    expect(state.accountBalance(card), -1000);
+  });
+
+  test('GeminiProvider.extractText parses dynamic decoded JSON without firstOrNull error', () {
+    final decoded = jsonDecode(jsonEncode({
+      'candidates': [
+        {
+          'content': {
+            'parts': [
+              {'text': 'Save 20% monthly.'},
+              {'text': 'Review Food budget.'},
+            ],
+          },
+        },
+      ],
+    })) as Map<String, dynamic>;
+
+    final text = GeminiProvider.extractText(decoded);
+    expect(text, 'Save 20% monthly.\nReview Food budget.');
+    expect(GeminiProvider.extractText({'candidates': []}), isNull);
   });
 }

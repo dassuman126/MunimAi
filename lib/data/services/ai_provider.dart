@@ -170,6 +170,25 @@ class GeminiProvider implements AiProvider {
   @override
   String get displayName => 'Gemini ($model)';
 
+  /// Safely extracts text from a Gemini `generateContent` JSON response.
+  static String? extractText(Map<String, dynamic> data) {
+    final candidates = data['candidates'];
+    if (candidates is! List || candidates.isEmpty) return null;
+    final first = candidates.first;
+    if (first is! Map) return null;
+    final content = first['content'];
+    if (content is! Map) return null;
+    final parts = content['parts'];
+    if (parts is! List) return null;
+    final text = parts
+        .whereType<Map>()
+        .map((p) => p['text']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .join('\n')
+        .trim();
+    return text.isEmpty ? null : text;
+  }
+
   @override
   Future<String> sendMessage({
     required String prompt,
@@ -177,37 +196,80 @@ class GeminiProvider implements AiProvider {
     required List<AiChatMessage> history,
     Map<String, String> memory = const {},
   }) async {
-    final m = model.isEmpty ? 'gemini-2.5-flash' : model;
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent?key=$apiKey',
-    );
+    final primary = model.isEmpty ? 'gemini-2.5-flash' : model.trim();
+    final candidates = <String>[
+      primary,
+      for (final fb in const [
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
+        'gemini-flash-latest',
+      ])
+        if (fb != primary) fb,
+    ];
+
     final memText = memory.isEmpty ? '' : '\nUser Goals/Preferences Memory: $memory';
     final fullPrompt =
         '$_systemPrompt\n\nAggregated Financial Summary:\n${summary.toPromptContext()}$memText\n\nUser Question: $prompt';
 
-    final res = await http
-        .post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'contents': [
-              {
-                'parts': [
-                  {'text': fullPrompt}
-                ]
-              }
-            ]
-          }),
-        )
-        .timeout(const Duration(seconds: 30));
+    int lastStatus = 0;
+    String lastBody = '';
 
-    if (res.statusCode >= 200 && res.statusCode < 300) {
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
-      final candidates = data['candidates'] as List<dynamic>?;
-      final text = candidates?.firstOrNull?['content']?['parts']?.firstOrNull?['text'] as String?;
-      if (text != null && text.isNotEmpty) return text;
+    for (var i = 0; i < candidates.length; i++) {
+      final m = candidates[i];
+      final uri = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models/${Uri.encodeComponent(m)}:generateContent',
+      );
+
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final res = await http
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey.trim(),
+              },
+              body: jsonEncode({
+                'contents': [
+                  {
+                    'parts': [
+                      {'text': fullPrompt}
+                    ]
+                  }
+                ]
+              }),
+            )
+            .timeout(const Duration(seconds: 30));
+
+        lastStatus = res.statusCode;
+        lastBody = res.body;
+
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final text = extractText(data);
+          if (text != null && text.isNotEmpty) return text;
+        }
+
+        // Retry once on transient 503/429/500 before falling back to next model
+        if ((res.statusCode == 503 || res.statusCode == 429 || res.statusCode >= 500) &&
+            attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          continue;
+        }
+        break;
+      }
+
+      // Stop trying fallbacks on auth/key errors (400/401/403)
+      if (lastStatus == 400 || lastStatus == 401 || lastStatus == 403) {
+        break;
+      }
     }
-    throw Exception('Gemini API error (${res.statusCode}): ${res.body}');
+
+    if (lastStatus == 503) {
+      throw Exception(
+        'Gemini servers are temporarily overloaded (503 high demand). Please retry in a few seconds or switch to Free On-Device AI.',
+      );
+    }
+    throw Exception('Gemini API error ($lastStatus): $lastBody');
   }
 }
 
@@ -233,7 +295,7 @@ class ClaudeProvider implements AiProvider {
           uri,
           headers: {
             'Content-Type': 'application/json',
-            'x-api-key': apiKey,
+            'x-api-key': apiKey.trim(),
             'anthropic-version': '2023-06-01',
           },
           body: jsonEncode({
@@ -249,9 +311,16 @@ class ClaudeProvider implements AiProvider {
 
     if (res.statusCode >= 200 && res.statusCode < 300) {
       final data = jsonDecode(res.body) as Map<String, dynamic>;
-      final content = data['content'] as List<dynamic>?;
-      final text = content?.firstOrNull?['text'] as String?;
-      if (text != null && text.isNotEmpty) return text;
+      final content = data['content'];
+      if (content is List && content.isNotEmpty) {
+        final text = content
+            .whereType<Map>()
+            .map((c) => c['text']?.toString() ?? '')
+            .where((s) => s.isNotEmpty)
+            .join('\n')
+            .trim();
+        if (text.isNotEmpty) return text;
+      }
     }
     throw Exception('Claude API error (${res.statusCode}): ${res.body}');
   }
@@ -276,7 +345,7 @@ class OpenAiProvider implements AiProvider {
     final uri = Uri.parse('https://api.openai.com/v1/chat/completions');
     return _callOpenAiCompatible(
       uri: uri,
-      apiKey: apiKey,
+      apiKey: apiKey.trim(),
       model: m,
       prompt: prompt,
       summary: summary,
@@ -303,7 +372,7 @@ class OpenRouterProvider implements AiProvider {
     final uri = Uri.parse('https://openrouter.ai/api/v1/chat/completions');
     return _callOpenAiCompatible(
       uri: uri,
-      apiKey: apiKey,
+      apiKey: apiKey.trim(),
       model: m,
       prompt: prompt,
       summary: summary,
@@ -341,9 +410,17 @@ Future<String> _callOpenAiCompatible({
 
   if (res.statusCode >= 200 && res.statusCode < 300) {
     final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final choices = data['choices'] as List<dynamic>?;
-    final text = choices?.firstOrNull?['message']?['content'] as String?;
-    if (text != null && text.isNotEmpty) return text;
+    final choices = data['choices'];
+    if (choices is List && choices.isNotEmpty) {
+      final first = choices.first;
+      if (first is Map) {
+        final msg = first['message'];
+        if (msg is Map) {
+          final text = msg['content']?.toString().trim();
+          if (text != null && text.isNotEmpty) return text;
+        }
+      }
+    }
   }
   throw Exception('AI API error (${res.statusCode}): ${res.body}');
 }

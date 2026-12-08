@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/finance_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -56,15 +58,21 @@ class GoalsScreen extends ConsumerWidget {
       ),
     );
 
+    final title = titleCtrl.text.trim();
+    final target = double.tryParse(targetCtrl.text.trim()) ?? 0;
+    final saved = double.tryParse(savedCtrl.text.trim()) ?? 0;
+    final monthly = double.tryParse(monthlyCtrl.text.trim()) ?? 5000;
+    titleCtrl.dispose();
+    targetCtrl.dispose();
+    savedCtrl.dispose();
+    monthlyCtrl.dispose();
+
     if (ok == true) {
-      final target = double.tryParse(targetCtrl.text.trim()) ?? 0;
-      final saved = double.tryParse(savedCtrl.text.trim()) ?? 0;
-      final monthly = double.tryParse(monthlyCtrl.text.trim()) ?? 5000;
-      if (titleCtrl.text.trim().isNotEmpty && target > 0) {
+      if (title.isNotEmpty && target > 0) {
         final monthsNeeded = monthly > 0 ? ((target - saved).clamp(0, target) / monthly).ceil() : 12;
         final goal = GoalItem(
           id: 'goal_${const Uuid().v4()}',
-          title: titleCtrl.text.trim(),
+          title: title,
           targetAmount: target,
           savedAmount: saved,
           targetDate: DateTime.now().add(Duration(days: monthsNeeded * 30)),
@@ -98,8 +106,9 @@ class GoalsScreen extends ConsumerWidget {
         ],
       ),
     );
+    final val = double.tryParse(ctrl.text.trim());
+    ctrl.dispose();
     if (ok == true) {
-      final val = double.tryParse(ctrl.text.trim());
       if (val != null && val > 0) {
         await ref.read(financeProvider.notifier).contributeGoal(goal, val);
       }
@@ -116,15 +125,17 @@ class GoalsScreen extends ConsumerWidget {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(strings.financialGoals),
+          title: MunimBrandTitle(title: strings.financialGoals),
           actions: [
             IconButton(
+              key: TourKeys.goalsAddBtn,
               tooltip: 'New Goal',
               icon: const Icon(Icons.add_circle_outline),
               onPressed: () => _showCreateGoalDialog(context, ref),
             ),
           ],
           bottom: TabBar(
+            key: TourKeys.goalsTabs,
             tabs: [
               Tab(text: strings.financialGoals),
               Tab(text: strings.recurringBills),

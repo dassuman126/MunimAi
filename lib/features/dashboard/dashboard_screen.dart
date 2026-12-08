@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/drill_down_sheet.dart';
 import '../../core/widgets/munim_logo.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/auth_provider.dart';
@@ -27,6 +29,7 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final finance = ref.watch(financeProvider);
     final auth = ref.watch(authProvider);
+    final settings = ref.watch(settingsProvider);
     final strings = ref.watch(stringsProvider);
     final fColors = Theme.of(context).extension<FinanceColors>()!;
 
@@ -45,45 +48,45 @@ class DashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
-          children: [
-            MunimLogo(size: 30),
-            SizedBox(width: 10),
-            Text('MunimAI'),
-          ],
-        ),
+        title: const MunimBrandTitle(title: 'MunimAI'),
         actions: [
-          Stack(
+          Row(
+            key: TourKeys.topBarActions,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                tooltip: 'Notifications',
-                icon: const Icon(Icons.notifications_outlined),
-                onPressed: () => context.push('/notifications'),
-              ),
-              if (auth.unreadNotifications > 0)
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: CircleAvatar(
-                    radius: 8,
-                    backgroundColor: AppColors.expense,
-                    child: Text(
-                      '${auth.unreadNotifications}',
-                      style: const TextStyle(fontSize: 10, color: Colors.white),
-                    ),
+              Stack(
+                children: [
+                  IconButton(
+                    tooltip: 'Notifications',
+                    icon: const Icon(Icons.notifications_outlined),
+                    onPressed: () => context.push('/notifications'),
                   ),
-                ),
+                  if (auth.unreadNotifications > 0)
+                    Positioned(
+                      right: 8,
+                      top: 8,
+                      child: CircleAvatar(
+                        radius: 8,
+                        backgroundColor: AppColors.expense,
+                        child: Text(
+                          '${auth.unreadNotifications}',
+                          style: const TextStyle(fontSize: 10, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              IconButton(
+                tooltip: strings.analytics,
+                icon: const Icon(Icons.insights_rounded),
+                onPressed: () => context.push('/analytics'),
+              ),
+              IconButton(
+                tooltip: strings.settings,
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: () => context.push('/settings'),
+              ),
             ],
-          ),
-          IconButton(
-            tooltip: strings.analytics,
-            icon: const Icon(Icons.insights_rounded),
-            onPressed: () => context.push('/analytics'),
-          ),
-          IconButton(
-            tooltip: strings.settings,
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () => context.push('/settings'),
           ),
         ],
       ),
@@ -127,6 +130,7 @@ class DashboardScreen extends ConsumerWidget {
 
             // Ledger Space Switcher (All / Personal / Family / Business)
             SingleChildScrollView(
+              key: TourKeys.spaceSwitcher,
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
@@ -149,18 +153,74 @@ class DashboardScreen extends ConsumerWidget {
               ),
             ),
 
-            // Net worth & Monthly hero card
+            if (!settings.tourCompleted) ...[
+              Card(
+                color: AppColors.primary.withValues(alpha: 0.08),
+                child: ListTile(
+                  leading: const MunimLogo(size: 34),
+                  title: const Text(
+                    'New here? Take the Interactive Tour',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  subtitle: const Text(
+                    'Step-by-step finger guide across every page & button.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  trailing: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(74, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    onPressed: () => ref.read(tourProvider.notifier).start(),
+                    child: const Text('Start', style: TextStyle(fontSize: 13)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            // Net worth & Monthly clickable hero card
             Card(
+              key: TourKeys.netWorthCard,
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(strings.netWorth, style: Theme.of(context).textTheme.bodySmall),
-                    const SizedBox(height: 4),
-                    Text(
-                      Formatters.currency(finance.netWorth),
-                      style: Theme.of(context).textTheme.displaySmall,
+                    InkWell(
+                      onTap: () => showDrillDownSheet(
+                        context,
+                        target: const DrillTarget(
+                          type: DrillTargetType.netWorth,
+                          title: 'Net Worth Breakdown',
+                        ),
+                        onSeeAllTransactions: onOpenTransactionsTab,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(strings.netWorth,
+                                  style: Theme.of(context).textTheme.bodySmall),
+                              Icon(Icons.chevron_right_rounded,
+                                  size: 18, color: fColors.muted),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween<double>(end: finance.netWorth),
+                            duration: const Duration(milliseconds: 450),
+                            curve: Curves.easeOutCubic,
+                            builder: (_, val, _) => Text(
+                              Formatters.currency(val),
+                              style: Theme.of(context).textTheme.displaySmall,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 16),
                     Row(
@@ -170,6 +230,14 @@ class DashboardScreen extends ConsumerWidget {
                           value: Formatters.compactCurrency(finance.monthIncome),
                           color: fColors.income,
                           icon: Icons.arrow_downward_rounded,
+                          onTap: () => showDrillDownSheet(
+                            context,
+                            target: DrillTarget(
+                              type: DrillTargetType.income,
+                              title: '${strings.income} · ${Formatters.monthLabel(finance.selectedMonth)}',
+                            ),
+                            onSeeAllTransactions: onOpenTransactionsTab,
+                          ),
                         ),
                         const SizedBox(width: 8),
                         _MetricPill(
@@ -177,6 +245,14 @@ class DashboardScreen extends ConsumerWidget {
                           value: Formatters.compactCurrency(finance.monthExpense),
                           color: fColors.expense,
                           icon: Icons.arrow_upward_rounded,
+                          onTap: () => showDrillDownSheet(
+                            context,
+                            target: DrillTarget(
+                              type: DrillTargetType.expense,
+                              title: '${strings.expense} · ${Formatters.monthLabel(finance.selectedMonth)}',
+                            ),
+                            onSeeAllTransactions: onOpenTransactionsTab,
+                          ),
                         ),
                         const SizedBox(width: 8),
                         _MetricPill(
@@ -184,11 +260,22 @@ class DashboardScreen extends ConsumerWidget {
                           value: Formatters.compactCurrency(savings),
                           color: savings >= 0 ? AppColors.primary : fColors.expense,
                           icon: Icons.savings_outlined,
+                          onTap: () => showDrillDownSheet(
+                            context,
+                            target: DrillTarget(
+                              type: DrillTargetType.month,
+                              title: 'Monthly Ledger',
+                              month: finance.selectedMonth,
+                              subtitle: 'Income minus expenses for ${Formatters.monthLabel(finance.selectedMonth)}',
+                            ),
+                            onSeeAllTransactions: onOpenTransactionsTab,
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
                     InkWell(
+                      key: TourKeys.safeToSpend,
                       onTap: () => context.push('/accountant-hub'),
                       borderRadius: BorderRadius.circular(12),
                       child: Container(
@@ -260,6 +347,7 @@ class DashboardScreen extends ConsumerWidget {
 
             // Multi-account strip
             SizedBox(
+              key: TourKeys.accountsStrip,
               height: 82,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
@@ -301,10 +389,18 @@ class DashboardScreen extends ConsumerWidget {
                   final acc = finance.accounts[i];
                   final bal = finance.accountBalance(acc);
                   return InkWell(
-                    onTap: () => showAccountEditorSheet(context, existing: acc),
+                    onTap: () => showDrillDownSheet(
+                      context,
+                      target: DrillTarget(
+                        type: DrillTargetType.account,
+                        title: acc.name,
+                        accountId: acc.id,
+                      ),
+                      onSeeAllTransactions: onOpenTransactionsTab,
+                    ),
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
-                      width: 156,
+                      width: 162,
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       decoration: BoxDecoration(
                         color: Theme.of(context).cardTheme.color,
@@ -332,6 +428,7 @@ class DashboardScreen extends ConsumerWidget {
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
                               ),
+                              Icon(Icons.chevron_right_rounded, size: 14, color: fColors.muted),
                             ],
                           ),
                           const SizedBox(height: 4),
@@ -356,6 +453,7 @@ class DashboardScreen extends ConsumerWidget {
 
             // Quick Smart Tools strip
             SingleChildScrollView(
+              key: TourKeys.quickTools,
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
@@ -397,7 +495,7 @@ class DashboardScreen extends ConsumerWidget {
                   const SizedBox(width: 8),
                   ActionChip(
                     avatar: const Icon(Icons.explore_outlined, size: 17, color: AppColors.secondary),
-                    label: const Text('App Tour'),
+                    label: const Text('Live Tour'),
                     onPressed: () => context.push('/tour'),
                   ),
                 ],
@@ -405,7 +503,7 @@ class DashboardScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
 
-            // Reusable AI Insight Card (from user theme spec)
+            // Reusable AI Insight Card
             AiInsightCard(
               message: finance.topAiInsight,
               onTap: onOpenAiTab,
@@ -415,56 +513,79 @@ class DashboardScreen extends ConsumerWidget {
             // Anomaly / Cashflow alert strip
             if (anomalies.isNotEmpty || finance.monthExpense > 0) ...[
               Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.radar_rounded, color: AppColors.secondary, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Cash-Flow & Anomaly Radar',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Projected month-end expense: ${Formatters.currency(finance.projectedMonthEndExpense)}',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      for (final a in anomalies) ...[
-                        const SizedBox(height: 6),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => showDrillDownSheet(
+                    context,
+                    target: DrillTarget(
+                      type: DrillTargetType.anomaly,
+                      title: 'Cash-Flow & Spending Check',
+                      subtitle: anomalies.isNotEmpty
+                          ? anomalies.first
+                          : 'Expenses this month',
+                    ),
+                    onSeeAllTransactions: onOpenTransactionsTab,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Row(
                           children: [
-                            Icon(Icons.warning_amber_rounded, color: fColors.warning, size: 18),
-                            const SizedBox(width: 6),
+                            const Icon(Icons.radar_rounded, color: AppColors.secondary, size: 20),
+                            const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                a,
-                                style: TextStyle(color: fColors.warning, fontSize: 13),
+                                'Cash-Flow & Anomaly Radar',
+                                style: Theme.of(context).textTheme.titleMedium,
                               ),
                             ),
+                            Icon(Icons.chevron_right_rounded, size: 18, color: fColors.muted),
                           ],
                         ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Projected month-end expense: ${Formatters.currency(finance.projectedMonthEndExpense)}',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        for (final a in anomalies) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Icon(Icons.warning_amber_rounded, color: fColors.warning, size: 18),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  a,
+                                  style: TextStyle(color: fColors.warning, fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: 16),
             ],
 
-            // Category Pie Chart
+            // Clickable Category Pie Chart
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(strings.categorySpend, style: Theme.of(context).textTheme.titleMedium),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(strings.categorySpend, style: Theme.of(context).textTheme.titleMedium),
+                        Text('Tap slice ›', style: TextStyle(fontSize: 11, color: fColors.muted)),
+                      ],
+                    ),
                     const SizedBox(height: 12),
                     if (catSpendEntries.isEmpty)
                       Padding(
@@ -482,26 +603,73 @@ class DashboardScreen extends ConsumerWidget {
                           SizedBox(
                             width: 140,
                             height: 140,
-                            child: PieChart(
-                              PieChartData(
-                                sectionsSpace: 2,
-                                centerSpaceRadius: 36,
-                                sections: List.generate(
-                                  catSpendEntries.take(6).length,
-                                  (idx) {
-                                    final entry = catSpendEntries[idx];
-                                    final cat = catMap[entry.key];
-                                    final color = cat?.color ??
-                                        AppColors.chart[idx % AppColors.chart.length];
-                                    return PieChartSectionData(
-                                      value: entry.value,
-                                      color: color,
-                                      radius: 26,
-                                      showTitle: false,
-                                    );
-                                  },
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                PieChart(
+                                  PieChartData(
+                                    sectionsSpace: 2,
+                                    centerSpaceRadius: 36,
+                                    pieTouchData: PieTouchData(
+                                      touchCallback: (event, res) {
+                                        if (event is FlTapUpEvent &&
+                                            res?.touchedSection != null) {
+                                          final idx = res!.touchedSection!.touchedSectionIndex;
+                                          if (idx >= 0 && idx < catSpendEntries.take(6).length) {
+                                            final entry = catSpendEntries[idx];
+                                            final cat = catMap[entry.key];
+                                            showDrillDownSheet(
+                                              context,
+                                              target: DrillTarget(
+                                                type: DrillTargetType.category,
+                                                title: cat?.name ?? 'Category',
+                                                categoryId: entry.key,
+                                              ),
+                                              onSeeAllTransactions: onOpenTransactionsTab,
+                                            );
+                                          }
+                                        }
+                                      },
+                                    ),
+                                    sections: List.generate(
+                                      catSpendEntries.take(6).length,
+                                      (idx) {
+                                        final entry = catSpendEntries[idx];
+                                        final cat = catMap[entry.key];
+                                        final color = cat?.color ??
+                                            AppColors.chart[idx % AppColors.chart.length];
+                                        return PieChartSectionData(
+                                          value: entry.value,
+                                          color: color,
+                                          radius: 26,
+                                          showTitle: false,
+                                        );
+                                      },
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                InkWell(
+                                  onTap: () => showDrillDownSheet(
+                                    context,
+                                    target: DrillTarget(
+                                      type: DrillTargetType.expense,
+                                      title: '${strings.expense} · ${Formatters.monthLabel(finance.selectedMonth)}',
+                                    ),
+                                    onSeeAllTransactions: onOpenTransactionsTab,
+                                  ),
+                                  borderRadius: BorderRadius.circular(30),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(6),
+                                    child: Text(
+                                      Formatters.compactCurrency(finance.monthExpense),
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -512,31 +680,43 @@ class DashboardScreen extends ConsumerWidget {
                                 final pct = finance.monthExpense > 0
                                     ? (entry.value / finance.monthExpense * 100).round()
                                     : 0;
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 4),
-                                  child: Row(
-                                    children: [
-                                      CircleAvatar(
-                                        radius: 5,
-                                        backgroundColor: cat?.color ?? AppColors.primary,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          cat?.name ?? 'Other',
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 13),
+                                return InkWell(
+                                  onTap: () => showDrillDownSheet(
+                                    context,
+                                    target: DrillTarget(
+                                      type: DrillTargetType.category,
+                                      title: cat?.name ?? 'Category',
+                                      categoryId: entry.key,
+                                    ),
+                                    onSeeAllTransactions: onOpenTransactionsTab,
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
+                                    child: Row(
+                                      children: [
+                                        CircleAvatar(
+                                          radius: 5,
+                                          backgroundColor: cat?.color ?? AppColors.primary,
                                         ),
-                                      ),
-                                      Text(
-                                        '$pct%',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          color: fColors.muted,
-                                          fontSize: 12,
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            cat?.name ?? 'Other',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 13),
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                        Text(
+                                          '$pct% ›',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: fColors.muted,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 );
                               }).toList(),
@@ -550,32 +730,45 @@ class DashboardScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // 6-Month Trend LineChart
+            // 6-Month Trend LineChart (clickable)
             Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(strings.sixMonthTrend, style: Theme.of(context).textTheme.titleMedium),
-                        Row(
-                          children: [
-                            _LegendDot(color: fColors.income, label: 'In'),
-                            const SizedBox(width: 10),
-                            _LegendDot(color: fColors.expense, label: 'Out'),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      height: 160,
-                      child: _SixMonthChart(points: finance.sixMonthTrend),
-                    ),
-                  ],
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => showDrillDownSheet(
+                  context,
+                  target: DrillTarget(
+                    type: DrillTargetType.month,
+                    title: Formatters.monthLabel(finance.selectedMonth),
+                    month: finance.selectedMonth,
+                    subtitle: 'Transactions in ${Formatters.monthLabel(finance.selectedMonth)}',
+                  ),
+                  onSeeAllTransactions: onOpenTransactionsTab,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(strings.sixMonthTrend, style: Theme.of(context).textTheme.titleMedium),
+                          Row(
+                            children: [
+                              _LegendDot(color: fColors.income, label: 'In'),
+                              const SizedBox(width: 10),
+                              _LegendDot(color: fColors.expense, label: 'Out'),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 160,
+                        child: _SixMonthChart(points: finance.sixMonthTrend),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -614,7 +807,7 @@ class DashboardScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     children: [
-                      const Icon(Icons.receipt_long_outlined, size: 36, color: AppColors.primary),
+                      const MunimLogo(size: 42),
                       const SizedBox(height: 8),
                       const Text('No transactions recorded for this month.'),
                       const SizedBox(height: 8),
@@ -676,45 +869,52 @@ class _MetricPill extends StatelessWidget {
   final String value;
   final Color color;
   final IconData icon;
+  final VoidCallback? onTap;
 
   const _MetricPill({
     required this.label,
     required this.value,
     required this.color,
     required this.icon,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 13, color: color),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 13, color: color),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: color),
-            ),
-          ],
+                  Icon(Icons.chevron_right_rounded, size: 13, color: color),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                value,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: color),
+              ),
+            ],
+          ),
         ),
       ),
     );

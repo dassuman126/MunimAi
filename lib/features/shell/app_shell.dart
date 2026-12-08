@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../providers/settings_provider.dart';
 import '../ai_chat/ai_chat_screen.dart';
 import '../budgets/budgets_screen.dart';
@@ -19,8 +20,20 @@ class _AppShellState extends ConsumerState<AppShell> {
   int _index = 0;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(tourProvider.notifier).registerTabSwitcher((tab) {
+        if (mounted) setState(() => _index = tab.clamp(0, 4));
+      });
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final strings = ref.watch(stringsProvider);
+    final tourActive = ref.watch(tourProvider.select((t) => t.isActive));
 
     final pages = [
       DashboardScreen(
@@ -38,7 +51,11 @@ class _AppShellState extends ConsumerState<AppShell> {
       floatingActionButton: _index == 3
           ? null
           : FloatingActionButton(
-              onPressed: () => showAddTransactionSheet(context),
+              key: TourKeys.addFab,
+              onPressed: () => showAddTransactionSheet(
+                context,
+                source: tourActive ? 'tour' : 'user',
+              ),
               tooltip: strings.addTransaction,
               child: const Icon(Icons.add_rounded, size: 28),
             ),

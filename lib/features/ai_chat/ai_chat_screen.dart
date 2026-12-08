@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,9 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
+import '../../core/widgets/munim_logo.dart';
+import '../../core/widgets/munim_robot.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/ai_chat_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../transactions/add_transaction_sheet.dart';
 
 class AiChatScreen extends ConsumerStatefulWidget {
   const AiChatScreen({super.key});
@@ -22,6 +27,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final SpeechToText _speech = SpeechToText();
   bool _speechAvailable = false;
   bool _isListening = false;
+  bool _showHappy = false;
+  DateTime? _handledSavedAt;
+  Timer? _happyTimer;
   String _voiceLocaleId = 'en_IN';
 
   static const _quickPrompts = [
@@ -117,6 +125,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
   @override
   void dispose() {
+    _happyTimer?.cancel();
     _speech.stop();
     _ctrl.dispose();
     _scrollCtrl.dispose();
@@ -139,6 +148,19 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     });
   }
 
+  void _triggerHappyIfNeeded(DateTime? savedAt) {
+    if (savedAt == null || savedAt == _handledSavedAt) return;
+    _handledSavedAt = savedAt;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _showHappy = true);
+      _happyTimer?.cancel();
+      _happyTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _showHappy = false);
+      });
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final chat = ref.watch(aiChatProvider);
@@ -146,30 +168,32 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final strings = ref.watch(stringsProvider);
     final fColors = Theme.of(context).extension<FinanceColors>()!;
 
+    _triggerHappyIfNeeded(chat.lastSavedAt);
+
+    final RobotMood mood = chat.isSending
+        ? RobotMood.thinking
+        : (_showHappy ? RobotMood.happy : RobotMood.idle);
+
     return Scaffold(
       appBar: AppBar(
         title: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                gradient: AppColors.aiGradient,
-                borderRadius: BorderRadius.circular(10),
+            const MunimLogo(size: 26),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(strings.navAi, style: const TextStyle(fontSize: 16)),
+                  Text(
+                    settings.tier == SubscriptionTier.free
+                        ? 'Free • ${settings.remainingFreeMessages}/${settings.freeDailyLimit} left today'
+                        : 'Pro • ${settings.aiProvider.name.toUpperCase()} • Unlimited',
+                    style: TextStyle(fontSize: 11, color: fColors.muted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
-              child: const Icon(Icons.auto_awesome, color: Colors.white, size: 18),
-            ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(strings.navAi, style: const TextStyle(fontSize: 17)),
-                Text(
-                  settings.tier == SubscriptionTier.free
-                      ? 'Free • ${settings.remainingFreeMessages}/${settings.freeDailyLimit} left today'
-                      : 'Pro • ${settings.aiProvider.name.toUpperCase()} • Unlimited',
-                  style: TextStyle(fontSize: 11, color: fColors.muted),
-                ),
-              ],
             ),
           ],
         ),
@@ -199,8 +223,59 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       ),
       body: Column(
         children: [
+          // Animated MunimRobot greeting banner (shrinks cleanly when chat grows)
+          Container(
+            key: TourKeys.aiRobotHeader,
+            margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  AppColors.primary.withValues(alpha: 0.12),
+                  AppColors.secondary.withValues(alpha: 0.08),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              children: [
+                MunimRobot(
+                  size: chat.messages.length <= 2 ? 78 : 54,
+                  mood: mood,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        chat.isSending
+                            ? 'Calculating from your books...'
+                            : (_showHappy
+                                ? 'Saved to your ledger!'
+                                : 'Namaste! Tap me or ask anything'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        settings.aiProvider == AiProviderType.free
+                            ? '100% private on-device accountant'
+                            : 'Cloud AI summary mode (${settings.aiProvider.name.toUpperCase()})',
+                        style: TextStyle(fontSize: 11.5, color: fColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           SizedBox(
-            height: 44,
+            key: TourKeys.aiQuickChips,
+            height: 42,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -212,6 +287,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
               ),
             ),
           ),
+
           if (_isListening)
             Container(
               margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -233,7 +309,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                 ],
               ),
             ),
-          const Divider(height: 16),
+          const Divider(height: 14),
           Expanded(
             child: ListView.builder(
               controller: _scrollCtrl,
@@ -254,13 +330,18 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                   );
                 }
                 final msg = chat.messages[i];
+                final isLatestSaved = !msg.isUser &&
+                    i == chat.messages.length - 1 &&
+                    chat.lastSavedTransaction != null &&
+                    msg.content.startsWith('✅');
+
                 return Align(
                   alignment: msg.isUser ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(14),
                     constraints: BoxConstraints(
-                      maxWidth: MediaQuery.of(context).size.width * 0.82,
+                      maxWidth: MediaQuery.of(context).size.width * 0.84,
                     ),
                     decoration: BoxDecoration(
                       color: msg.isUser
@@ -279,13 +360,20 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                         if (!msg.isUser)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 4),
-                            child: Text(
-                              msg.providerLabel,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.secondary,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const MunimLogo(size: 14),
+                                const SizedBox(width: 6),
+                                Text(
+                                  msg.providerLabel,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.secondary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         SelectableText(
@@ -295,6 +383,21 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                             height: 1.4,
                           ),
                         ),
+                        if (isLatestSaved) ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 34),
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                            ),
+                            onPressed: () => showAddTransactionSheet(
+                              context,
+                              existing: chat.lastSavedTransaction,
+                            ),
+                            icon: const Icon(Icons.edit_outlined, size: 15),
+                            label: const Text('Edit Entry', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -305,6 +408,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           SafeArea(
             top: false,
             child: Padding(
+              key: TourKeys.aiVoiceSend,
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
               child: Row(
                 children: [
@@ -330,7 +434,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
                       decoration: InputDecoration(
                         hintText: _isListening
                             ? 'Listening...'
-                            : 'Speak or type: add expense/income/sub or fetch...',
+                            : 'Speak or type: add expense/income or ask...',
                       ),
                     ),
                   ),

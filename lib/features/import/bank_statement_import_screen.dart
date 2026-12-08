@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../data/services/bank_statement_import_service.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/finance_provider.dart';
@@ -115,7 +117,7 @@ class _BankStatementImportScreenState
         bankAccounts.firstOrNull?.id;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Import Bank Statement')),
+      appBar: AppBar(title: const MunimBrandTitle(title: 'Import Bank Statement')),
       body: Column(
         children: [
           Padding(
@@ -164,6 +166,7 @@ class _BankStatementImportScreenState
                       ),
                     const SizedBox(height: 12),
                     ElevatedButton.icon(
+                      key: TourKeys.bankImportBtn,
                       onPressed: _isParsing ? null : _pickFile,
                       icon: const Icon(Icons.upload_file_outlined),
                       label: Text(_isParsing

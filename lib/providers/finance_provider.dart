@@ -165,10 +165,15 @@ class FinanceState {
     for (final t in transactions) {
       if (t.accountId == acc.id) {
         bal += t.type == TransactionType.income ? t.amount : -t.amount;
+      } else if (t.isTransfer && t.transferAccountId == acc.id) {
+        bal += t.amount;
       }
     }
     return bal;
   }
+
+  int get tourPracticeCount =>
+      transactions.where((t) => t.source == 'tour').length;
 
   double get netWorth =>
       accounts.fold(0.0, (sum, acc) => sum + accountBalance(acc));
@@ -410,6 +415,7 @@ class FinanceNotifier extends StateNotifier<FinanceState> {
       isBusiness: tx.isBusiness || tx.ledgerScope == 'business',
       taxTag: tx.taxTag,
       ledgerScope: tx.ledgerScope,
+      source: tx.source,
     );
     await _db.upsertTransaction(toSave);
     if (toSave.merchant.trim().length >= 2 && !toSave.isTransfer) {
@@ -455,9 +461,16 @@ class FinanceNotifier extends StateNotifier<FinanceState> {
         isBusiness: tx.isBusiness,
         taxTag: tx.taxTag,
         ledgerScope: tx.ledgerScope,
+        source: tx.source,
       ),
     );
     await refresh();
+  }
+
+  Future<int> deleteTourPracticeEntries() async {
+    final removed = await _db.deleteTourPracticeEntries();
+    await refresh();
+    return removed;
   }
 
   Future<void> saveWealth(WealthItem item) async {

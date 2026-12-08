@@ -15,16 +15,27 @@ import 'settings_provider.dart';
 class AiChatState {
   final List<AiChatMessage> messages;
   final bool isSending;
+  final TransactionItem? lastSavedTransaction;
+  final DateTime? lastSavedAt;
 
   const AiChatState({
     this.messages = const [],
     this.isSending = false,
+    this.lastSavedTransaction,
+    this.lastSavedAt,
   });
 
-  AiChatState copyWith({List<AiChatMessage>? messages, bool? isSending}) =>
+  AiChatState copyWith({
+    List<AiChatMessage>? messages,
+    bool? isSending,
+    TransactionItem? lastSavedTransaction,
+    DateTime? lastSavedAt,
+  }) =>
       AiChatState(
         messages: messages ?? this.messages,
         isSending: isSending ?? this.isSending,
+        lastSavedTransaction: lastSavedTransaction ?? this.lastSavedTransaction,
+        lastSavedAt: lastSavedAt ?? this.lastSavedAt,
       );
 }
 
@@ -103,12 +114,15 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
     try {
       String reply;
       String providerLabel = 'MunimAI Action';
+      TransactionItem? savedTx;
 
       final cmd = SmartParserService.parseVoiceOrCommand(trimmed);
       if (cmd.intent == VoiceCommandIntent.addExpense ||
           cmd.intent == VoiceCommandIntent.addIncome ||
           cmd.intent == VoiceCommandIntent.addSubscription) {
-        reply = await _handleVoiceAdd(cmd, trimmed);
+        final result = await _handleVoiceAdd(cmd, trimmed);
+        reply = result.$1;
+        savedTx = result.$2;
       } else if (cmd.intent == VoiceCommandIntent.fetchTransactions) {
         reply = _handleFetchTransactions(cmd);
       } else {
@@ -149,24 +163,31 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
         } else {
           final apiKey =
               await SecurityService.instance.getApiKey(settings.aiProvider);
-          final provider = AiProviderFactory.create(
-            type: settings.aiProvider,
-            apiKey: apiKey,
-            model: settings.aiModel,
-          );
-          final summary = financeState.buildSummary();
-          final memory = await _db.getAiMemory();
-          final promptWithExact = exactCalc != null
-              ? '$trimmed\n\n[Use these verified calculations without changing numbers:\n$exactCalc]'
-              : trimmed;
+          if (settings.aiProvider != AiProviderType.free &&
+              (apiKey == null || apiKey.trim().isEmpty)) {
+            reply =
+                '${exactCalc != null ? '$exactCalc\n\n---\n' : ''}🔑 No API key saved for **${settings.aiProvider.name.toUpperCase()}**. Add your key in **Settings → MunimAI Assistant** or switch back to **Free On-Device AI**.';
+            providerLabel = 'MunimAI Setup';
+          } else {
+            final provider = AiProviderFactory.create(
+              type: settings.aiProvider,
+              apiKey: apiKey,
+              model: settings.aiModel,
+            );
+            final summary = financeState.buildSummary();
+            final memory = await _db.getAiMemory();
+            final promptWithExact = exactCalc != null
+                ? '$trimmed\n\n[Use these verified calculations without changing numbers:\n$exactCalc]'
+                : trimmed;
 
-          reply = await provider.sendMessage(
-            prompt: promptWithExact,
-            summary: summary,
-            history: state.messages,
-            memory: memory,
-          );
-          providerLabel = provider.displayName;
+            reply = await provider.sendMessage(
+              prompt: promptWithExact,
+              summary: summary,
+              history: state.messages,
+              memory: memory,
+            );
+            providerLabel = provider.displayName;
+          }
         }
       }
 
@@ -200,6 +221,8 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
       state = state.copyWith(
         messages: [...state.messages, aiMsg],
         isSending: false,
+        lastSavedTransaction: savedTx,
+        lastSavedAt: savedTx != null ? DateTime.now() : null,
       );
     } catch (e) {
       final errMsg = AiChatMessage(
@@ -217,13 +240,23 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
     }
   }
 
-  Future<String> _handleVoiceAdd(ParsedVoiceCommand cmd, String rawText) async {
+  Future<(String, TransactionItem?)> _handleVoiceAdd(
+    ParsedVoiceCommand cmd,
+    String rawText,
+  ) async {
     final financeState = _ref.read(financeProvider);
     final reparsed = SmartParserService.parse(
       rawText,
       learnedRules: financeState.learnedCategoryRules,
     );
-    final draft = cmd.draft!;
+    final draft = cmd.draft;
+    final amount = draft?.amount;
+    if (draft == null || amount == null || amount <= 0) {
+      return (
+        'I heard you want to add a transaction, but I couldn\'t catch the **amount**. Try saying or typing e.g. *"Add 350 lunch at Swiggy via UPI"*.',
+        null,
+      );
+    }
     final effectiveCategory = reparsed.categoryId != 'cat_other'
         ? reparsed.categoryId
         : draft.categoryId;
@@ -233,7 +266,7 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
 
     final tx = TransactionItem(
       id: 'tx_${_uuid.v4()}',
-      amount: draft.amount!,
+      amount: amount,
       type: draft.type,
       categoryId: effectiveCategory,
       accountId: accountId,
@@ -254,13 +287,16 @@ class AiChatNotifier extends StateNotifier<AiChatState> {
         ? 'Subscription (${draft.recurringInterval.name})'
         : (draft.type == TransactionType.income ? 'Income' : 'Expense');
 
-    return '''✅ **Saved $kindLabel via Voice/AI!**
+    return (
+      '''✅ **Saved $kindLabel via Voice/AI!**
 
 • **Amount:** ${Formatters.currency(tx.amount)}
-• **Merchant / Title:** ${tx.merchant}
+• **Merchant / Title:** ${tx.merchant.isNotEmpty ? tx.merchant : catName}
 • **Category:** $catName
 • **Account & Mode:** $accName (${tx.paymentMode.name.toUpperCase()})
-• **Date:** ${Formatters.shortDate(tx.date)}''';
+• **Date:** ${Formatters.shortDate(tx.date)}''',
+      tx,
+    );
   }
 
   String _handleFetchTransactions(ParsedVoiceCommand cmd) {

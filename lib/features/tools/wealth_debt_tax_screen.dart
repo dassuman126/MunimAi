@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../data/services/accountant_engine.dart';
 import '../../data/services/export_report_service.dart';
 import '../../data/services/notification_service.dart';
@@ -338,9 +340,10 @@ class _WealthDebtTaxScreenState extends ConsumerState<WealthDebtTaxScreen> {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Wealth, Debt, Tax & Business'),
-          bottom: const TabBar(
-            tabs: [
+          title: const MunimBrandTitle(title: 'Wealth, Debt & Tax'),
+          bottom: TabBar(
+            key: TourKeys.wealthTabs,
+            tabs: const [
               Tab(text: 'Wealth & Debt'),
               Tab(text: 'ITR & Tax Prep'),
               Tab(text: 'Pro Business'),

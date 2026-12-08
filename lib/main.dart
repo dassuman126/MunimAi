@@ -3,6 +3,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/tour/tour_controller.dart';
+import 'core/tour/tour_overlay.dart';
 import 'data/services/notification_service.dart';
 import 'features/accounts/accounts_screen.dart';
 import 'features/analytics/analytics_screen.dart';
@@ -81,6 +83,10 @@ class MunimAiApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
     final router = ref.watch(_routerProvider);
+    ref.read(tourProvider.notifier).attachNavigation(
+          router: router,
+          onSwitchTab: (_) {},
+        );
 
     return MaterialApp.router(
       title: 'MunimAI',
@@ -100,6 +106,10 @@ class MunimAiApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       routerConfig: router,
+      builder: (context, child) => TourOverlayHost(
+        router: router,
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }

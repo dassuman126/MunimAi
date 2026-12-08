@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/finance_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -48,17 +50,23 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(strings.navTransactions),
+        title: MunimBrandTitle(title: strings.navTransactions),
         actions: [
-          IconButton(
-            tooltip: 'Import Bank Excel/CSV',
-            icon: const Icon(Icons.table_view_outlined),
-            onPressed: () => context.push('/bank-import'),
-          ),
-          IconButton(
-            tooltip: 'Pro: Scan Bank SMS',
-            icon: const Icon(Icons.sms_outlined),
-            onPressed: () => showSmsImportSheet(context),
+          Row(
+            key: TourKeys.txImportActions,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Import Bank Excel/CSV',
+                icon: const Icon(Icons.table_view_outlined),
+                onPressed: () => context.push('/bank-import'),
+              ),
+              IconButton(
+                tooltip: 'Pro: Scan Bank SMS',
+                icon: const Icon(Icons.sms_outlined),
+                onPressed: () => showSmsImportSheet(context),
+              ),
+            ],
           ),
           FilterChip(
             label: Text(_onlySelectedMonth
@@ -73,6 +81,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
       body: Column(
         children: [
           Padding(
+            key: TourKeys.txSearch,
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: TextField(
               onChanged: (v) => setState(() => _query = v),

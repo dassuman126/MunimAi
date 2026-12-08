@@ -116,6 +116,7 @@ class TransactionItem {
   final bool isBusiness;
   final String taxTag; // '', '123_80C', '80D', 'HRA', 'GST_INPUT', 'TDS'
   final String ledgerScope; // 'personal' | 'family' | 'business'
+  final String source; // 'user' | 'tour' | 'demo'
 
   const TransactionItem({
     required this.id,
@@ -135,6 +136,7 @@ class TransactionItem {
     this.isBusiness = false,
     this.taxTag = '',
     this.ledgerScope = 'personal',
+    this.source = 'user',
   });
 
   bool get isRecurring => recurringInterval != RecurringInterval.none;
@@ -157,6 +159,7 @@ class TransactionItem {
         'is_business': isBusiness ? 1 : 0,
         'tax_tag': taxTag,
         'ledger_scope': ledgerScope,
+        'source': source,
       };
 
   factory TransactionItem.fromMap(Map<String, dynamic> m) => TransactionItem(
@@ -185,6 +188,7 @@ class TransactionItem {
         isBusiness: (m['is_business'] as int? ?? 0) == 1,
         taxTag: m['tax_tag'] as String? ?? '',
         ledgerScope: m['ledger_scope'] as String? ?? 'personal',
+        source: m['source'] as String? ?? 'user',
       );
 }
 

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/finance_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -18,6 +20,12 @@ class BudgetsScreen extends ConsumerWidget {
     final finance = ref.read(financeProvider);
     final expenseCats =
         finance.categories.where((c) => c.type == TransactionType.expense).toList();
+    if (expenseCats.isEmpty && category == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No expense categories available yet.')),
+      );
+      return;
+    }
     String selectedCatId = category?.id ?? expenseCats.first.id;
     final ctrl = TextEditingController(
       text: currentLimit != null ? currentLimit.toStringAsFixed(0) : '',
@@ -65,10 +73,12 @@ class BudgetsScreen extends ConsumerWidget {
       ),
     );
 
+    final parsed = double.tryParse(ctrl.text.trim());
+    ctrl.dispose();
+
     if (ok == true) {
-      final val = double.tryParse(ctrl.text.trim());
-      if (val != null && val > 0) {
-        await ref.read(financeProvider.notifier).saveBudget(selectedCatId, val);
+      if (parsed != null && parsed > 0) {
+        await ref.read(financeProvider.notifier).saveBudget(selectedCatId, parsed);
       }
     }
   }
@@ -91,9 +101,10 @@ class BudgetsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(strings.monthlyBudgets),
+        title: MunimBrandTitle(title: strings.monthlyBudgets),
         actions: [
           IconButton(
+            key: TourKeys.budgetAddBtn,
             tooltip: 'Add Budget',
             icon: const Icon(Icons.add_circle_outline),
             onPressed: () => _showAddOrEditBudget(context, ref),
@@ -104,6 +115,7 @@ class BudgetsScreen extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [
           Card(
+            key: TourKeys.budgetSummary,
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Column(

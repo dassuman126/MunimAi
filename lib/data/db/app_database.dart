@@ -16,7 +16,7 @@ class AppDatabase {
     final path = p.join(dbPath, 'munim_ai.db');
     _db = await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -116,6 +116,11 @@ class AppDatabase {
       );
       await _createV3Tables(db);
     }
+    if (oldVersion < 4) {
+      await db.execute(
+        "ALTER TABLE transactions ADD COLUMN source TEXT NOT NULL DEFAULT 'user'",
+      );
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -161,7 +166,8 @@ class AppDatabase {
         transfer_account_id TEXT,
         is_business INTEGER NOT NULL DEFAULT 0,
         tax_tag TEXT NOT NULL DEFAULT '',
-        ledger_scope TEXT NOT NULL DEFAULT 'personal'
+        ledger_scope TEXT NOT NULL DEFAULT 'personal',
+        source TEXT NOT NULL DEFAULT 'user'
       )
     ''');
 
@@ -605,6 +611,12 @@ class AppDatabase {
   Future<void> deleteTransaction(String id) async {
     final db = await database;
     await db.delete('transactions', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Removes only practice entries created during the interactive tour.
+  Future<int> deleteTourPracticeEntries() async {
+    final db = await database;
+    return db.delete('transactions', where: 'source = ?', whereArgs: ['tour']);
   }
 
   // Budgets

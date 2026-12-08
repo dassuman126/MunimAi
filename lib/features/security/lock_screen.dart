@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../data/services/security_service.dart';
 import '../../providers/settings_provider.dart';
 
@@ -59,14 +60,23 @@ class _LockScreenState extends ConsumerState<LockScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: BoxDecoration(
-                gradient: AppColors.aiGradient,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Icon(Icons.lock_outline, color: Colors.white, size: 32),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const MunimLogo(size: 72),
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: const BoxDecoration(
+                      color: AppColors.secondary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.lock_outline, color: Colors.white, size: 15),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             Text('MunimAI Locked', style: Theme.of(context).textTheme.headlineSmall),

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/finance_provider.dart';
 
@@ -16,9 +18,10 @@ class AccountsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Accounts & Balances'),
+        title: const MunimBrandTitle(title: 'Accounts & Balances'),
       ),
       floatingActionButton: FloatingActionButton.extended(
+        key: TourKeys.accountsAddBtn,
         onPressed: () => showAccountEditorSheet(context),
         icon: const Icon(Icons.add),
         label: const Text('Add Account'),

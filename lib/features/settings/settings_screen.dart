@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
+import '../../data/services/ai_provider.dart';
 import '../../data/services/export_report_service.dart';
 import '../../data/services/google_drive_backup_service.dart';
 import '../../data/services/notification_service.dart';
@@ -23,7 +26,12 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   static const Map<AiProviderType, List<String>> _modelsByProvider = {
     AiProviderType.free: ['munim-ondevice-v1'],
-    AiProviderType.gemini: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    AiProviderType.gemini: [
+      'gemini-2.5-flash',
+      'gemini-2.0-flash',
+      'gemini-2.5-pro',
+      'gemini-flash-latest',
+    ],
     AiProviderType.claude: ['claude-3-5-haiku-latest', 'claude-sonnet-4-20250514'],
     AiProviderType.openai: ['gpt-4o-mini', 'gpt-4o'],
     AiProviderType.openrouter: [
@@ -66,9 +74,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
 
+    final keyText = ctrl.text;
+    ctrl.dispose();
     if (saved == true) {
-      await SecurityService.instance.saveApiKey(provider, ctrl.text);
-      if (ctrl.text.trim().isNotEmpty) {
+      await SecurityService.instance.saveApiKey(provider, keyText);
+      if (keyText.trim().isNotEmpty) {
         final defaultModel = _modelsByProvider[provider]!.first;
         await ref.read(settingsProvider.notifier).setAiProvider(provider, defaultModel);
         await ref.read(settingsProvider.notifier).setTier(SubscriptionTier.proByok);
@@ -76,6 +86,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('${provider.name.toUpperCase()} key saved securely.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _testAiConnection() async {
+    final settings = ref.read(settingsProvider);
+    final apiKey = await SecurityService.instance.getApiKey(settings.aiProvider);
+    if (apiKey == null || apiKey.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Please enter your ${settings.aiProvider.name.toUpperCase()} API key first.')),
+        );
+      }
+      return;
+    }
+    try {
+      final provider = AiProviderFactory.create(
+        type: settings.aiProvider,
+        apiKey: apiKey,
+        model: settings.aiModel,
+      );
+      final summary = ref.read(financeProvider).buildSummary();
+      await provider.sendMessage(
+        prompt: 'Reply with "OK" in 2 words.',
+        summary: summary,
+        history: const [],
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('✅ ${provider.displayName} connected successfully!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Connection failed: $e')),
         );
       }
     }
@@ -101,8 +148,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
 
-    if (ok == true && ctrl.text.trim().length == 4) {
-      await SecurityService.instance.savePin(ctrl.text.trim());
+    final pinVal = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true && pinVal.length == 4) {
+      await SecurityService.instance.savePin(pinVal);
       final canBio = await SecurityService.instance.canUseBiometrics();
       await ref.read(settingsProvider.notifier).setAppLock(true, biometric: canBio);
     }
@@ -284,8 +333,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
       ),
     );
-    if (ok == true && ctrl.text.trim().length >= 4) {
-      return ctrl.text.trim();
+    final pass = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true && pass.length >= 4) {
+      return pass;
     }
     return null;
   }
@@ -371,14 +422,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
 
-    if (ok == true && subjectCtrl.text.trim().isNotEmpty && msgCtrl.text.trim().isNotEmpty) {
+    final subject = subjectCtrl.text.trim();
+    final msg = msgCtrl.text.trim();
+    subjectCtrl.dispose();
+    msgCtrl.dispose();
+    if (ok == true && subject.isNotEmpty && msg.isNotEmpty) {
       final user = ref.read(authProvider).user;
       try {
         await SupabaseService.instance.submitSupportTicket(
           userId: user?.id ?? 'guest',
           email: user?.email ?? 'guest@munimai.app',
-          subject: subjectCtrl.text.trim(),
-          message: msgCtrl.text.trim(),
+          subject: subject,
+          message: msg,
         );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -430,8 +485,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
       ),
     );
+    final url = urlCtrl.text;
+    final key = keyCtrl.text;
+    urlCtrl.dispose();
+    keyCtrl.dispose();
     if (ok == true) {
-      await SupabaseService.instance.saveConfig(urlCtrl.text, keyCtrl.text);
+      await SupabaseService.instance.saveConfig(url, key);
       await ref.read(authProvider.notifier).syncWithBackend();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -452,7 +511,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final currentModel = models.contains(settings.aiModel) ? settings.aiModel : models.first;
 
     return Scaffold(
-      appBar: AppBar(title: Text(strings.settings)),
+      appBar: AppBar(title: MunimBrandTitle(title: strings.settings)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
         children: [
@@ -490,6 +549,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: 14),
           // Plan & Tier card
           Container(
+            key: TourKeys.settingsAiCard,
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               gradient: AppColors.aiGradient,
@@ -584,12 +644,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 12),
           Card(
-            child: ListTile(
-              leading: const Icon(Icons.explore_outlined, color: AppColors.primary),
-              title: const Text('Interactive App Tour'),
-              subtitle: const Text('Learn every feature: Spaces, Voice, Forecast, ITR & Pro Tools'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/tour'),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const MunimLogo(size: 32),
+                  title: const Text('Interactive Guided Tour (with Finger Guide)'),
+                  subtitle: Text(
+                    settings.tourCompleted
+                        ? 'Completed • Tap to replay every page & button'
+                        : 'Step ${settings.tourStepIndex + 1} of ${munimLiveTourSteps.length} • Tap to launch',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/tour'),
+                ),
+                if (finance.tourPracticeCount > 0) ...[
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.cleaning_services_outlined, color: AppColors.expense),
+                    title: Text('Delete ${finance.tourPracticeCount} Practice Tour Entries'),
+                    subtitle: const Text('Removes entries tagged source = tour only'),
+                    onTap: () async {
+                      final n = await ref.read(financeProvider.notifier).deleteTourPracticeEntries();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Removed $n practice tour entry(s).')),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ],
             ),
           ),
           const SizedBox(height: 14),
@@ -640,12 +724,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   if (settings.aiProvider != AiProviderType.free) ...[
                     const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: () => _configureApiKeyDialog(settings.aiProvider),
-                      icon: const Icon(Icons.vpn_key_outlined),
-                      label: Text('Set / Update ${settings.aiProvider.name.toUpperCase()} Key'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _configureApiKeyDialog(settings.aiProvider),
+                            icon: const Icon(Icons.vpn_key_outlined, size: 17),
+                            label: Text('Set ${settings.aiProvider.name.toUpperCase()} Key'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(110, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          onPressed: _testAiConnection,
+                          child: const Text('Test'),
+                        ),
+                      ],
                     ),
                   ],
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      settings.aiProvider == AiProviderType.free &&
+                              settings.tier == SubscriptionTier.free
+                          ? 'On-device mode: 0 bytes leave your phone. ${settings.remainingFreeMessages}/${settings.freeDailyLimit} free chats left today.'
+                          : 'Privacy: only category totals & trends leave your phone (merchant names stay private).',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -897,6 +1012,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       );
                     }
                   },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Center(
+            child: Column(
+              children: [
+                const MunimLogo(size: 40),
+                const SizedBox(height: 6),
+                const Text(
+                  'MunimAI · Personal AI Accountant',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                ),
+                Text(
+                  'Private on-device ledger',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
             ),

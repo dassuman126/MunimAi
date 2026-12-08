@@ -2,7 +2,9 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/tour/tour_controller.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/munim_logo.dart';
 import '../../domain/models/finance_models.dart';
 import '../../providers/finance_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -27,9 +29,10 @@ class AccountantHubScreen extends ConsumerWidget {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('MunimAI Accountant Hub'),
-          bottom: const TabBar(
-            tabs: [
+          title: const MunimBrandTitle(title: 'Accountant Hub'),
+          bottom: TabBar(
+            key: TourKeys.hubTabs,
+            tabs: const [
               Tab(text: 'Forecast & Bills'),
               Tab(text: 'Monthly Close & Leaks'),
               Tab(text: 'Reconcile'),
